@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC 15-Minute Signal Analyzer</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1220;--panel:#151f32;--muted:#9eabc1;--line:#2a3850;--text:#edf3ff;--green:#35d39a;--red:#ff6b78;--yellow:#f4c66a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:760px;margin:auto;padding:18px}h1{font-size:23px;margin:4px 0}p{color:var(--muted);line-height:1.45}.sub{font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:15px;margin:14px 0}
+.row{display:flex;gap:12px;flex-wrap:wrap}.metric{flex:1;min-width:125px}.label{color:var(--muted);font-size:12px}.value{font-size:21px;font-weight:700;margin-top:4px}
+.signal{font-size:32px;font-weight:800;letter-spacing:.5px}.up{color:var(--green)}.down{color:var(--red)}.wait{color:var(--yellow)}
+button,select{background:#23324b;color:var(--text);border:1px solid #3a4d6c;border-radius:10px;padding:11px 13px;font-size:14px}
+button{cursor:pointer}button:active{opacity:.8}.bar{height:8px;background:#29364c;border-radius:20px;overflow:hidden;margin-top:8px}.fill{height:100%;background:var(--green);width:0}
+small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:10px}.status{font-size:12px;color:var(--muted)}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:430px){main{padding:12px}.grid2{grid-template-columns:1fr 1fr}.value{font-size:18px}}
+</style>
+</head>
+<body><main>
+<header><div class="label">PERSONAL MARKET TOOL · SIGNALS ONLY</div><h1>BTC 15-Minute Signal Analyzer</h1>
+<p class="sub">Live BTC trend indicators plus Kalshi market reference. It does not place trades and does not predict outcomes with certainty.</p></header>
+
+<section class="panel">
+<div class="row" style="justify-content:space-between;align-items:center">
+  <div><div class="label">BITCOIN SPOT PRICE · BTC/USD</div><div class="value" id="spot">Connecting…</div></div>
+  <div style="text-align:right"><div class="label">DATA UPDATED</div><div id="updated">—</div></div>
+</div>
+<div class="status" id="connection">Connecting to public market data…</div>
+</section>
+
+<section class="panel">
+<div class="label">CURRENT TECHNICAL SIGNAL</div>
+<div class="signal wait" id="signal">WAIT</div>
+<p id="reason">Waiting for enough live candle data.</p>
+<div class="bar"><div class="fill" id="strength"></div></div>
+<div class="row" style="margin-top:8px;justify-content:space-between"><small>Indicator agreement</small><small id="score">0 / 5</small></div>
+</section>
+
+<section class="panel">
+<div class="label" style="margin-bottom:10px">INDICATORS</div>
+<div class="grid2">
+ <div class="metric"><div class="label">RSI (14)</div><div class="value" id="rsi">—</div><small id="rsiNote">—</small></div>
+ <div class="metric"><div class="label">EMA 9 / EMA 21</div><div class="value" id="ema">—</div><small id="emaNote">—</small></div>
+ <div class="metric"><div class="label">5-MINUTE MOMENTUM</div><div class="value" id="momentum">—</div><small>Recent BTC candle movement</small></div>
+ <div class="metric"><div class="label">LATEST CANDLE</div><div class="value" id="candle">—</div><small id="wick">—</small></div>
+</div>
+</section>
+
+<section class="panel">
+<div class="label">KALSHI BTC 15-MINUTE MARKET</div>
+<div class="row" style="align-items:center;margin:8px 0">
+<select id="marketSelect" style="flex:1;min-width:220px"><option>Loading open markets…</option></select>
+<button id="refresh">Refresh</button>
+</div>
+<div class="row">
+ <div class="metric"><div class="label">MARKET TARGET / STRIKE</div><div class="value" id="strike">—</div></div>
+ <div class="metric"><div class="label">TIME TO CLOSE</div><div class="value" id="countdown">—</div></div>
+ <div class="metric"><div class="label">YES BID / NO BID</div><div class="value" id="quotes">—</div></div>
+</div>
+<p class="sub" id="marketTitle">Market details will appear here.</p>
+</section>
+
+<section class="panel warn">
+<strong>Before acting</strong>
+<p class="sub">This first version uses public BTC candles and public Kalshi market data. The UP/DOWN output is a technical trend signal, not a calibrated win probability. Confirm the selected contract's exact settlement wording, target, fees and available price inside Kalshi. Test signals on paper and record wins and losses before risking money.</p>
+</section>
+<footer class="status">Refreshes about every 20 seconds. Data availability and API limits may vary. No Kalshi login or API key is requested.</footer>
+</main>
+<script>
+const BASE='https://external-api.kalshi.com/trade-api/v2';
+const $=id=>document.getElementById(id);
+let markets=[];
+const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
+function ema(values,period){let k=2/(period+1),v=values[0];for(let i=1;i<values.length;i++)v=values[i]*k+v*(1-k);return v}
+function rsi(values,p=14){if(values.length<p+1)return null;let gain=0,loss=0;for(let i=values.length-p;i<values.length;i++){let d=values[i]-values[i-1];if(d>0)gain+=d;else loss-=d}if(loss===0)return 100;let rs=(gain/p)/(loss/p);return 100-100/(1+rs)}
+function money(v){if(v===null||v===undefined||v==='')return '—';let n=Number(v);return Number.isFinite(n)?(n<=1?'$'+(n*100).toFixed(1)+'¢':'$'+fmt(n)):'—'}
+function parseTime(s){let t=Date.parse(s||'');return Number.isFinite(t)?t:null}
+function updateCountdown(){let m=markets.find(x=>x.ticker===$('marketSelect').value);if(!m)return;let t=parseTime(m.close_time||m.expiration_time);if(!t){$('countdown').textContent='—';return}let sec=Math.max(0,Math.floor((t-Date.now())/1000));$('countdown').textContent=sec>0?`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`:'Closed'}
+async function loadMarkets(){
+ try{
+  const r=await fetch(BASE+'/markets?series_ticker=KXBTC15M&status=open&limit=100');
+  if(!r.ok)throw Error('Kalshi HTTP '+r.status);
+  const d=await r.json();markets=d.markets||[];
+  markets.sort((a,b)=>(parseTime(a.close_time)||0)-(parseTime(b.close_time)||0));
+  const sel=$('marketSelect'),old=sel.value;sel.innerHTML='';
+  markets.forEach(m=>{let o=document.createElement('option');o.value=m.ticker;o.textContent=(m.title||m.ticker)+' · '+m.ticker;sel.appendChild(o)});
+  if(markets.some(m=>m.ticker===old))sel.value=old;
+  showMarket();$('connection').textContent='BTC feed and Kalshi market list connected when available.';
+ }catch(e){$('connection').textContent='Kalshi market data unavailable: '+e.message}
+}
+function showMarket(){
+ const m=markets.find(x=>x.ticker===$('marketSelect').value);if(!m)return;
+ let strike=m.floor_strike??m.strike??m.cap_strike;
+ $('strike').textContent=strike==null?'Not posted':fmt(strike);
+ $('quotes').textContent=`${money(m.yes_bid_dollars??m.yes_bid)} / ${money(m.no_bid_dollars??m.no_bid)}`;
+ $('marketTitle').textContent=(m.title||m.ticker)+' · '+m.ticker;
+ updateCountdown();
+}
+async function loadCandles(){
+ try{
+  const r=await fetch('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60');
+  if(!r.ok)throw Error('BTC feed HTTP '+r.status);
+  const raw=await r.json();
+  const candles=raw.slice().sort((a,b)=>a[0]-b[0]).map(x=>({t:x[0],low:x[1],high:x[2],open:x[3],close:x[4],vol:x[5]}));
+  if(candles.length<25)throw Error('Not enough candles');
+  analyze(candles);
+  $('spot').textContent='$'+fmt(candles[candles.length-1].close);
+  $('updated').textContent=new Date().toLocaleTimeString();
+  $('connection').textContent='Live public BTC candles loaded. Kalshi data is shown separately.';
+ }catch(e){$('connection').textContent='BTC candle feed unavailable: '+e.message}
+}
+function analyze(c){
+ const closes=c.map(x=>x.close),last=c[c.length-1],prev=c[c.length-6];
+ const e9=ema(closes.slice(-60),9),e21=ema(closes.slice(-60),21),rv=rsi(closes,14);
+ const mom=(last.close-prev.close)/prev.close*100;
+ const range=Math.max(.0000001,last.high-last.low),body=Math.abs(last.close-last.open);
+ const upper=last.high-Math.max(last.open,last.close),lower=Math.min(last.open,last.close)-last.low;
+ const bullC=last.close>last.open,bearC=last.close<last.open;
+ let votes=0,notes=[];
+ if(e9>e21){votes++;notes.push('EMA trend up')}else{votes--;notes.push('EMA trend down')}
+ if(mom>0.025){votes++;notes.push('short-term momentum up')}else if(mom<-.025){votes--;notes.push('short-term momentum down')}
+ if(rv!==null){if(rv>=52&&rv<72){votes++;notes.push('RSI supports upside')}else if(rv<=48&&rv>28){votes--;notes.push('RSI supports downside')}}
+ if(bullC&&lower>upper*1.15){votes++;notes.push('lower-wick rejection')}else if(bearC&&upper>lower*1.15){votes--;notes.push('upper-wick rejection')}
+ if(bullC&&body/range>.55){votes++;notes.push('strong bullish candle')}else if(bearC&&body/range>.55){votes--;notes.push('strong bearish candle')}
+ let side='WAIT',cls='wait';
+ if(votes>=3){side='UP';cls='up'}else if(votes<=-3){side='DOWN';cls='down'}
+ $('signal').textContent=side;$('signal').className='signal '+cls;
+ $('reason').textContent=notes.join(' · ')||'Signals are mixed; wait for more confirmation.';
+ $('score').textContent=`${Math.abs(votes)} / 5`;
+ $('strength').style.width=(Math.abs(votes)/5*100)+'%';
+ $('rsi').textContent=rv===null?'—':rv.toFixed(1);
+ $('rsiNote').textContent=rv===null?'Not enough data':rv>70?'Overbought zone':rv<30?'Oversold zone':'Middle range';
+ $('ema').textContent=(e9>e21?'Bullish':'Bearish');
+ $('emaNote').textContent=`9: ${fmt(e9)} · 21: ${fmt(e21)}`;
+ $('momentum').textContent=(mom>=0?'+':'')+mom.toFixed(3)+'%';
+ $('momentum').className='value '+(mom>0?'up':mom<0?'down':'');
+ $('candle').textContent=bullC?'Bullish':bearC?'Bearish':'Doji';
+ $('wick').textContent=`Upper wick ${(upper/range*100).toFixed(0)}% · Lower wick ${(lower/range*100).toFixed(0)}%`;
+}
+$('refresh').addEventListener('click',async()=>{await Promise.all([loadCandles(),loadMarkets()])});
+$('marketSelect').addEventListener('change',showMarket);
+(async()=>{await Promise.all([loadCandles(),loadMarkets()]);setInterval(loadCandles,20000);setInterval(loadMarkets,60000);setInterval(updateCountdown,1000)})();
+</script>
+</body></html>
