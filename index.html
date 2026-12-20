@@ -78,7 +78,7 @@ function parseTime(s){let t=Date.parse(s||'');return Number.isFinite(t)?t:null}
 function updateCountdown(){let m=markets.find(x=>x.ticker===$('marketSelect').value);if(!m)return;let t=parseTime(m.close_time||m.expiration_time);if(!t){$('countdown').textContent='—';return}let sec=Math.max(0,Math.floor((t-Date.now())/1000));$('countdown').textContent=sec>0?`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`:'Closed'}
 async function loadMarkets(){
  try{
-  const r=await fetch(BASE+'/markets?series_ticker=KXBTC15M&status=open&limit=100');
+  const r=await fetch(BASE+'/markets?series_ticker=KXBTC15M&limit=100');
   if(!r.ok)throw Error('Kalshi HTTP '+r.status);
   const d=await r.json();markets=d.markets||[];
   markets.sort((a,b)=>(parseTime(a.close_time)||0)-(parseTime(b.close_time)||0));
