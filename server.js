@@ -1,5 +1,3 @@
-
-
 const express = require("express");
 const cors = require("cors");
 
@@ -13,10 +11,16 @@ app.get("/", (req, res) => {
 
 app.get("/markets", async (req, res) => {
   try {
-    const response = await fetch(
-    
-"https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&limit=100"
-    );
+    const cursor = req.query.cursor || "";
+
+    let url =
+      "https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&limit=100";
+
+    if (cursor) {
+      url += "&cursor=" + encodeURIComponent(cursor);
+    }
+
+    const response = await fetch(url);
 
     if (!response.ok) {
       throw new Error("Kalshi API error: " + response.status);
@@ -24,6 +28,7 @@ app.get("/markets", async (req, res) => {
 
     const data = await response.json();
     res.json(data);
+
   } catch (error) {
     res.status(500).json({
       error: "Kalshi market data unavailable",
