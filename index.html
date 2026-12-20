@@ -11,8 +11,10 @@ main{max-width:760px;margin:auto;padding:18px}h1{font-size:23px;margin:4px 0}p{c
 .row{display:flex;gap:12px;flex-wrap:wrap}.metric{flex:1;min-width:125px}.label{color:var(--muted);font-size:12px}.value{font-size:21px;font-weight:700;margin-top:4px}
 .signal{font-size:32px;font-weight:800;letter-spacing:.5px}.up{color:var(--green)}.down{color:var(--red)}.wait{color:var(--yellow)}
 button,select{background:#23324b;color:var(--text);border:1px solid #3a4d6c;border-radius:10px;padding:11px 13px;font-size:14px}
-button{cursor:pointer}button:active{opacity:.8}.bar{height:8px;background:#29364c;border-radius:20px;overflow:hidden;margin-top:8px}.fill{height:100%;background:var(--green);width:0}
+button{cursor:pointer}button:active{opacity:.8}button:disabled{opacity:.4;cursor:not-allowed}
+.bar{height:8px;background:#29364c;border-radius:20px;overflow:hidden;margin-top:8px}.fill{height:100%;background:var(--green);width:0}
 small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:10px}.status{font-size:12px;color:var(--muted)}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.history-item{border-top:1px solid var(--line);padding:10px 0}.history-item:first-child{border-top:0}.history-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:7px}.history-actions button{padding:7px 9px;font-size:12px}
 @media(max-width:430px){main{padding:12px}.grid2{grid-template-columns:1fr 1fr}.value{font-size:18px}}
 </style>
 </head>
@@ -34,6 +36,18 @@ small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:
 <p id="reason">Waiting for enough live candle data.</p>
 <div class="bar"><div class="fill" id="strength"></div></div>
 <div class="row" style="margin-top:8px;justify-content:space-between"><small>Indicator agreement</small><small id="score">0 / 5</small></div>
+</section>
+
+<section class="panel">
+<div class="label">PRE-CALL PREDICTION</div>
+<div class="signal wait" id="earlySignal">WAIT</div>
+<p id="earlyReason">Waiting for at least 2 indicators to agree.</p>
+<div class="row">
+ <div class="metric"><div class="label">EARLIEST CALL</div><div class="value" id="earlyTime">—</div></div>
+ <div class="metric"><div class="label">LEAD TIME TO CLOSE</div><div class="value" id="leadTime">—</div></div>
+ <div class="metric"><div class="label">PREDICTION STATUS</div><div class="value" id="predictionStatus">—</div></div>
+</div>
+<p class="sub">The first directional 2/5-or-better reading for a contract is saved as its early call. Repeated refreshes of the same one-minute candle do not create extra calls.</p>
 </section>
 
 <section class="panel">
@@ -62,6 +76,16 @@ small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:
 
 <section class="panel">
 <div class="row" style="justify-content:space-between;align-items:center">
+ <div><div class="label">EARLY-CALL TRACKER</div><div class="value" id="accuracy">0 settled · — accuracy</div></div>
+ <div><div class="label">WAITING FOR RESULT</div><div class="value" id="pendingCount">0</div></div>
+</div>
+<p class="sub">When a contract settles, mark its actual result below. Results are stored in this browser on this device.</p>
+<div id="earlyHistory"><small>No predictions recorded yet.</small></div>
+<button id="clearHistory" style="margin-top:10px">Clear prediction history</button>
+</section>
+
+<section class="panel">
+<div class="row" style="justify-content:space-between;align-items:center">
  <div><div class="label">SETTLEMENT PERFORMANCE</div><div class="sub" id="trackingStatus">Waiting for signal records.</div></div>
  <button id="checkSettlements">Check settlements</button>
 </div>
@@ -78,86 +102,60 @@ small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:
 <p class="status" style="margin-top:10px">Signals are saved in this browser on this device. Each market is recorded once, the first time an UP or DOWN signal appears while that market is selected.</p>
 </section>
 
+
 <section class="panel warn">
 <strong>Before acting</strong>
-<p class="sub">This first version uses public BTC candles and public Kalshi market data. The UP/DOWN output is a technical trend signal, not a calibrated win probability. Confirm the selected contract's exact settlement wording, target, fees and available price inside Kalshi. Test signals on paper and record wins and losses before risking money.</p>
+<p class="sub">This tool uses public BTC candles and public Kalshi market data. The signal is a technical trend reading, not a calibrated win probability. Early calls can be wrong. Confirm the selected contract's exact settlement wording, target, fees and available price inside Kalshi. Paper-test results before risking money. No trades are placed.</p>
 </section>
-<footer class="status">Refreshes about every 20 seconds. Data availability and API limits may vary. No Kalshi login or API key is requested.</footer>
+<footer class="status">BTC candles refresh about every 20 seconds; Kalshi markets refresh about every 60 seconds. Prediction history is local to this browser and will not sync across devices.</footer>
 </main>
 <script>
 const BASE='https://btc-analyzer-server-2026.onrender.com';
 const $=id=>document.getElementById(id);
-let markets=[];
+const STORAGE_KEY='btc15m_early_predictions_v1';
+let markets=[],latestAnalysis=null,lastProcessedCandle=null,predictions=loadPredictions();
 const HISTORY_KEY='btc15m_signal_history_v1';
 let history=loadHistory();
-function loadHistory(){try{return JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]')}catch{return []}}
-function saveHistory(){localStorage.setItem(HISTORY_KEY,JSON.stringify(history));renderHistory()}
-function renderHistory(){
- const wins=history.filter(x=>x.outcome==='WIN').length;
- const losses=history.filter(x=>x.outcome==='LOSS').length;
- const pending=history.filter(x=>!x.outcome).length;
- const decided=wins+losses;
- $('wins').textContent=wins;$('losses').textContent=losses;$('pending').textContent=pending;
- $('winRate').textContent=decided?((wins/decided)*100).toFixed(1)+'%':'—';
+function loadHistory(){try{return JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]')}catch(e){return []}}
+function saveHistory(){try{localStorage.setItem(HISTORY_KEY,JSON.stringify(history));renderSettlementHistory()}catch(e){$('trackingStatus').textContent='Could not save settlement history in this browser.'}}
+function renderSettlementHistory(){
+ const wins=history.filter(x=>x.outcome==='WIN').length,losses=history.filter(x=>x.outcome==='LOSS').length,pending=history.filter(x=>!x.outcome).length,decided=wins+losses;
+ $('wins').textContent=wins;$('losses').textContent=losses;$('pending').textContent=pending;$('winRate').textContent=decided?((wins/decided)*100).toFixed(1)+'%':'—';
  $('trackingStatus').textContent=history.length?`${history.length} signal(s) saved · settlement checks run automatically.`:'Waiting for the first UP or DOWN signal.';
  const rows=history.slice().sort((a,b)=>b.recordedAt-a.recordedAt).slice(0,12);
- $('history').innerHTML=rows.length?rows.map(x=>{
-  const cls=x.outcome==='WIN'?'up':x.outcome==='LOSS'?'down':'wait';
-  const status=x.outcome||'PENDING';
-  return `<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 0"><span><b class="${x.side==='UP'?'up':'down'}">${x.side}</b> · ${x.ticker}<br><small>${new Date(x.recordedAt).toLocaleString()}</small></span><b class="${cls}">${status}</b></div>`
- }).join(''):'No signals recorded yet.';
+ $('history').innerHTML=rows.length?rows.map(x=>{const cls=x.outcome==='WIN'?'up':x.outcome==='LOSS'?'down':'wait',status=x.outcome||'PENDING';return `<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 0"><span><b class="${x.side==='UP'?'up':'down'}">${x.side}</b> · ${x.ticker}<br><small>${new Date(x.recordedAt).toLocaleString()}</small></span><b class="${cls}">${status}</b></div>`}).join(''):'No signals recorded yet.';
 }
-function recordSignal(side){
- const m=markets.find(x=>x.ticker===$('marketSelect').value);
- if(!m||side==='WAIT'||history.some(x=>x.ticker===m.ticker))return;
- history.push({ticker:m.ticker,title:m.title||m.ticker,side,closeTime:m.close_time||m.expiration_time||null,recordedAt:Date.now(),outcome:null,result:null});
- saveHistory();
-}
-async function checkSettlements(){
- try{
-  const pending=history.filter(x=>!x.outcome);
-  if(!pending.length){renderHistory();return}
-  const r=await fetch(BASE+'/settled-markets');
-  if(!r.ok)throw Error('Settlement endpoint HTTP '+r.status);
-  const d=await r.json();const settled=d.markets||[];
-  let changed=false;
-  for(const item of history){
-   if(item.outcome)continue;
-   const found=settled.find(m=>m.ticker===item.ticker);
-   if(!found||!['yes','no'].includes(String(found.result||'').toLowerCase()))continue;
-   item.result=String(found.result).toLowerCase();
-   item.outcome=(item.side==='UP'&&item.result==='yes')||(item.side==='DOWN'&&item.result==='no')?'WIN':'LOSS';
-   item.settledAt=Date.now();changed=true;
-  }
-  if(changed)saveHistory();else renderHistory();
-  $('trackingStatus').textContent=`Settlement check complete · ${settled.length} settled market(s) received.`;
- }catch(e){$('trackingStatus').textContent='Settlement check unavailable: '+e.message}
-}
+function recordSignal(side){const m=currentMarket();if(!m||side==='WAIT'||history.some(x=>x.ticker===m.ticker))return;history.push({ticker:m.ticker,title:m.title||m.ticker,side,closeTime:m.close_time||m.expiration_time||null,recordedAt:Date.now(),outcome:null,result:null});saveHistory()}
+async function checkSettlements(){try{const pending=history.filter(x=>!x.outcome);if(!pending.length){renderSettlementHistory();return}const r=await fetch(BASE+'/settled-markets');if(!r.ok)throw Error('Settlement endpoint HTTP '+r.status);const d=await r.json(),settled=d.markets||[];let changed=false;for(const item of history){if(item.outcome)continue;const found=settled.find(m=>m.ticker===item.ticker);if(!found||!['yes','no'].includes(String(found.result||'').toLowerCase()))continue;item.result=String(found.result).toLowerCase();item.outcome=(item.side==='UP'&&item.result==='yes')||(item.side==='DOWN'&&item.result==='no')?'WIN':'LOSS';item.settledAt=Date.now();changed=true}if(changed)saveHistory();else renderSettlementHistory();$('trackingStatus').textContent=`Settlement check complete · ${settled.length} settled market(s) received.`}catch(e){$('trackingStatus').textContent='Settlement check unavailable: '+e.message}}
+
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
+function loadPredictions(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]')}catch(e){return []}}
+function savePredictions(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(predictions))}catch(e){$('connection').textContent='Could not save prediction history in this browser.'}}
 function ema(values,period){let k=2/(period+1),v=values[0];for(let i=1;i<values.length;i++)v=values[i]*k+v*(1-k);return v}
 function rsi(values,p=14){if(values.length<p+1)return null;let gain=0,loss=0;for(let i=values.length-p;i<values.length;i++){let d=values[i]-values[i-1];if(d>0)gain+=d;else loss-=d}if(loss===0)return 100;let rs=(gain/p)/(loss/p);return 100-100/(1+rs)}
 function money(v){if(v===null||v===undefined||v==='')return '—';let n=Number(v);return Number.isFinite(n)?(n<=1?'$'+(n*100).toFixed(1)+'¢':'$'+fmt(n)):'—'}
 function parseTime(s){let t=Date.parse(s||'');return Number.isFinite(t)?t:null}
-function updateCountdown(){let m=markets.find(x=>x.ticker===$('marketSelect').value);if(!m)return;let t=parseTime(m.close_time||m.expiration_time);if(!t){$('countdown').textContent='—';return}let sec=Math.max(0,Math.floor((t-Date.now())/1000));$('countdown').textContent=sec>0?`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`:'Closed'}
+function currentMarket(){return markets.find(x=>x.ticker===$('marketSelect').value)}
+function updateCountdown(){let m=currentMarket();if(!m)return;let t=parseTime(m.close_time||m.expiration_time);if(!t){$('countdown').textContent='—';return}let sec=Math.max(0,Math.floor((t-Date.now())/1000));$('countdown').textContent=sec>0?`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`:'Closed';updateEarlyPanel()}
 async function loadMarkets(){
  try{
-  const r=await fetch(BASE+'/markets');
+  const r=await fetch(BASE+'/markets?series_ticker=KXBTC15M&limit=100');
   if(!r.ok)throw Error('Kalshi HTTP '+r.status);
   const d=await r.json();markets=d.markets||[];
   markets.sort((a,b)=>(parseTime(a.close_time)||0)-(parseTime(b.close_time)||0));
   const sel=$('marketSelect'),old=sel.value;sel.innerHTML='';
   markets.forEach(m=>{let o=document.createElement('option');o.value=m.ticker;o.textContent=(m.title||m.ticker)+' · '+m.ticker;sel.appendChild(o)});
   if(markets.some(m=>m.ticker===old))sel.value=old;
-  showMarket();$('connection').textContent='BTC feed and Kalshi market list connected when available.';
+  showMarket();$('connection').textContent='Live BTC candles and Kalshi market list connected when available.';
  }catch(e){$('connection').textContent='Kalshi market data unavailable: '+e.message}
 }
 function showMarket(){
- const m=markets.find(x=>x.ticker===$('marketSelect').value);if(!m)return;
+ const m=currentMarket();if(!m)return;
  let strike=m.floor_strike??m.strike??m.cap_strike;
  $('strike').textContent=strike==null?'Not posted':fmt(strike);
  $('quotes').textContent=`${money(m.yes_bid_dollars??m.yes_bid)} / ${money(m.no_bid_dollars??m.no_bid)}`;
  $('marketTitle').textContent=(m.title||m.ticker)+' · '+m.ticker;
- updateCountdown();
+ updateCountdown();updateEarlyPanel();
 }
 async function loadCandles(){
  try{
@@ -179,32 +177,92 @@ function analyze(c){
  const range=Math.max(.0000001,last.high-last.low),body=Math.abs(last.close-last.open);
  const upper=last.high-Math.max(last.open,last.close),lower=Math.min(last.open,last.close)-last.low;
  const bullC=last.close>last.open,bearC=last.close<last.open;
- let votes=0,notes=[];
- if(e9>e21){votes++;notes.push('EMA trend up')}else{votes--;notes.push('EMA trend down')}
- if(mom>0.025){votes++;notes.push('short-term momentum up')}else if(mom<-.025){votes--;notes.push('short-term momentum down')}
- if(rv!==null){if(rv>=52&&rv<72){votes++;notes.push('RSI supports upside')}else if(rv<=48&&rv>28){votes--;notes.push('RSI supports downside')}}
- if(bullC&&lower>upper*1.15){votes++;notes.push('lower-wick rejection')}else if(bearC&&upper>lower*1.15){votes--;notes.push('upper-wick rejection')}
- if(bullC&&body/range>.55){votes++;notes.push('strong bullish candle')}else if(bearC&&body/range>.55){votes--;notes.push('strong bearish candle')}
- let side='WAIT',cls='wait';
- if(votes>=3){side='UP';cls='up'}else if(votes<=-3){side='DOWN';cls='down'}
- $('signal').textContent=side;$('signal').className='signal '+cls;
+ let upVotes=0,downVotes=0,notes=[];
+ if(e9>e21){upVotes++;notes.push('EMA trend up')}else if(e9<e21){downVotes++;notes.push('EMA trend down')}
+ if(mom>0.025){upVotes++;notes.push('short-term momentum up')}else if(mom<-.025){downVotes++;notes.push('short-term momentum down')}
+ if(rv!==null){if(rv>=52&&rv<72){upVotes++;notes.push('RSI supports upside')}else if(rv<=48&&rv>28){downVotes++;notes.push('RSI supports downside')}}
+ if(bullC&&lower>upper*1.15){upVotes++;notes.push('lower-wick rejection')}else if(bearC&&upper>lower*1.15){downVotes++;notes.push('upper-wick rejection')}
+ if(bullC&&body/range>.55){upVotes++;notes.push('strong bullish candle')}else if(bearC&&body/range>.55){downVotes++;notes.push('strong bearish candle')}
+ const agreement=Math.max(upVotes,downVotes);
+ const side=upVotes>downVotes?'UP':downVotes>upVotes?'DOWN':'WAIT';
+ latestAnalysis={upVotes,downVotes,agreement,side,notes,candleTime:last.t};
  recordSignal(side);
+ let signal='WAIT',cls='wait';
+ if(side==='UP'){if(agreement>=5){signal='STRONG UP';cls='up'}else if(agreement>=4){signal='CONFIRMED UP';cls='up'}else if(agreement===3){signal='UP LEAN';cls='up'}else if(agreement===2){signal='EARLY UP LEAN';cls='wait'}}
+ if(side==='DOWN'){if(agreement>=5){signal='STRONG DOWN';cls='down'}else if(agreement>=4){signal='CONFIRMED DOWN';cls='down'}else if(agreement===3){signal='DOWN LEAN';cls='down'}else if(agreement===2){signal='EARLY DOWN LEAN';cls='wait'}}
+ $('signal').textContent=signal;$('signal').className='signal '+cls;
  $('reason').textContent=notes.join(' · ')||'Signals are mixed; wait for more confirmation.';
- $('score').textContent=`${Math.abs(votes)} / 5`;
- $('strength').style.width=(Math.abs(votes)/5*100)+'%';
+ $('score').textContent=`${agreement} / 5 (${upVotes} UP, ${downVotes} DOWN)`;
+ $('strength').style.width=(agreement/5*100)+'%';
  $('rsi').textContent=rv===null?'—':rv.toFixed(1);
  $('rsiNote').textContent=rv===null?'Not enough data':rv>70?'Overbought zone':rv<30?'Oversold zone':'Middle range';
- $('ema').textContent=(e9>e21?'Bullish':'Bearish');
+ $('ema').textContent=(e9>e21?'Bullish':e9<e21?'Bearish':'Neutral');
  $('emaNote').textContent=`9: ${fmt(e9)} · 21: ${fmt(e21)}`;
  $('momentum').textContent=(mom>=0?'+':'')+mom.toFixed(3)+'%';
  $('momentum').className='value '+(mom>0?'up':mom<0?'down':'');
  $('candle').textContent=bullC?'Bullish':bearC?'Bearish':'Doji';
  $('wick').textContent=`Upper wick ${(upper/range*100).toFixed(0)}% · Lower wick ${(lower/range*100).toFixed(0)}%`;
+ processEarlyPrediction(last.t);
+ updateEarlyPanel();
+}
+function processEarlyPrediction(candleTime){
+ const m=currentMarket();if(!m||!latestAnalysis)return;
+ // Evaluate only once per newly completed/current one-minute candle.
+ if(lastProcessedCandle===candleTime)return;
+ lastProcessedCandle=candleTime;
+ const {side,agreement,upVotes,downVotes}=latestAnalysis;
+ if(side==='WAIT'||agreement<2)return;
+ if(predictions.some(p=>p.ticker===m.ticker))return;
+ const closeAt=parseTime(m.close_time||m.expiration_time);
+ const createdAt=Date.now();
+ predictions.unshift({ticker:m.ticker,title:m.title||m.ticker,side,score:agreement,upVotes,downVotes,createdAt,closeAt,settled:null,result:null});
+ predictions=predictions.slice(0,100);savePredictions();renderHistory();
+}
+function updateEarlyPanel(){
+ const m=currentMarket(),p=m?predictions.find(x=>x.ticker===m.ticker):null;
+ if(!p){
+  const a=latestAnalysis;
+  if(a&&a.side!=='WAIT'&&a.agreement>=2){
+   $('earlySignal').textContent='DEVELOPING '+a.side;$('earlySignal').className='signal '+(a.side==='UP'?'up':'down');
+   $('earlyReason').textContent=`${a.agreement}/5 indicators currently lean ${a.side} (${a.upVotes} UP, ${a.downVotes} DOWN). A call is saved on the next new candle.`;
+  }else{$('earlySignal').textContent='WAIT';$('earlySignal').className='signal wait';$('earlyReason').textContent='Waiting for at least 2 indicators to agree.'}
+  $('earlyTime').textContent='—';$('leadTime').textContent='—';$('predictionStatus').textContent='Not called';return;
+ }
+ $('earlySignal').textContent='EARLY '+p.side;$('earlySignal').className='signal '+(p.side==='UP'?'up':'down');
+ $('earlyReason').textContent=`First recorded at ${p.score}/5 (${p.upVotes} UP, ${p.downVotes} DOWN). This first call is locked for tracking.`;
+ $('earlyTime').textContent=new Date(p.createdAt).toLocaleTimeString();
+ $('leadTime').textContent=p.closeAt?formatDuration(Math.max(0,p.closeAt-p.createdAt)):'—';
+ $('predictionStatus').textContent=p.settled?(p.result===p.side?'CORRECT':'INCORRECT'):'Pending';
+}
+function formatDuration(ms){let mins=Math.floor(ms/60000);return mins+'m'}
+function renderHistory(){
+ const settled=predictions.filter(p=>p.settled),wins=settled.filter(p=>p.result===p.side).length;
+ const pending=predictions.filter(p=>!p.settled);
+ $('accuracy').textContent=`${settled.length} settled · ${settled.length?(wins/settled.length*100).toFixed(0)+'% accuracy':'— accuracy'}`;
+ $('pendingCount').textContent=pending.length;
+ const host=$('earlyHistory');host.innerHTML='';
+ if(!predictions.length){host.innerHTML='<small>No predictions recorded yet.</small>';return}
+ predictions.slice(0,12).forEach(p=>{
+  const item=document.createElement('div');item.className='history-item';
+  const head=document.createElement('div');head.textContent=`${p.ticker} · EARLY ${p.side} · ${p.score}/5`;head.className=p.side==='UP'?'up':'down';item.appendChild(head);
+  const detail=document.createElement('small');detail.textContent=`${new Date(p.createdAt).toLocaleString()} · Lead: ${p.closeAt?formatDuration(Math.max(0,p.closeAt-p.createdAt)):'unknown'} · ${p.settled?(p.result===p.side?'Correct':'Incorrect'):'Awaiting result'}`;item.appendChild(detail);
+  if(!p.settled){
+   const actions=document.createElement('div');actions.className='history-actions';
+   [['UP','Mark settled UP'],['DOWN','Mark settled DOWN']].forEach(([result,label])=>{const b=document.createElement('button');b.textContent=label;b.addEventListener('click',()=>settlePrediction(p.ticker,result));actions.appendChild(b)});
+   item.appendChild(actions);
+  }
+  host.appendChild(item);
+ });
+}
+function settlePrediction(ticker,result){
+ const p=predictions.find(x=>x.ticker===ticker&&!x.settled);if(!p)return;
+ p.settled=true;p.result=result;p.settledAt=Date.now();savePredictions();renderHistory();updateEarlyPanel();
 }
 $('refresh').addEventListener('click',async()=>{await Promise.all([loadCandles(),loadMarkets(),checkSettlements()])});
 $('checkSettlements').addEventListener('click',checkSettlements);
-$('clearHistory').addEventListener('click',()=>{if(confirm('Delete all saved signal history from this browser?')){history=[];saveHistory()}});
-$('marketSelect').addEventListener('change',showMarket);
-(async()=>{renderHistory();await Promise.all([loadCandles(),loadMarkets(),checkSettlements()]);setInterval(loadCandles,20000);setInterval(loadMarkets,60000);setInterval(checkSettlements,60000);setInterval(updateCountdown,1000)})();
+$('marketSelect').addEventListener('change',()=>{showMarket();updateEarlyPanel()});
+$('clearHistory').addEventListener('click',()=>{if(confirm('Delete all saved prediction and settlement history from this browser?')){predictions=[];history=[];savePredictions();saveHistory();renderHistory();renderSettlementHistory();updateEarlyPanel()}});
+renderHistory();renderSettlementHistory();
+(async()=>{await Promise.all([loadCandles(),loadMarkets(),checkSettlements()]);setInterval(loadCandles,20000);setInterval(loadMarkets,60000);setInterval(checkSettlements,60000);setInterval(updateCountdown,1000)})();
 </script>
 </body></html>
