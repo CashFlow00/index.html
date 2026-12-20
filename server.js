@@ -14,7 +14,8 @@ app.get("/", (req, res) => {
 app.get("/markets", async (req, res) => {
   try {
     const response = await fetch(
-      "https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&status=open&limit=100"
+    
+"https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&limit=100"
     );
 
     if (!response.ok) {
