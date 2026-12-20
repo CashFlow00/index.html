@@ -231,10 +231,16 @@ function updateEarlyPanel(){
  $('earlySignal').textContent='EARLY '+p.side;$('earlySignal').className='signal '+(p.side==='UP'?'up':'down');
  $('earlyReason').textContent=`First recorded at ${p.score}/5 (${p.upVotes} UP, ${p.downVotes} DOWN). This first call is locked for tracking.`;
  $('earlyTime').textContent=new Date(p.createdAt).toLocaleTimeString();
- $('leadTime').textContent=p.closeAt?formatDuration(Math.max(0,p.closeAt-p.createdAt)):'—';
+ const remaining=p.closeAt?Math.max(0,p.closeAt-Date.now()):null;
+$('leadTime').textContent=remaining!==null?formatDuration(remaining):'—';
  $('predictionStatus').textContent=p.settled?(p.result===p.side?'CORRECT':'INCORRECT'):'Pending';
 }
-function formatDuration(ms){let mins=Math.floor(ms/60000);return mins+'m'}
+function formatDuration(ms){
+ let sec=Math.floor(ms/1000);
+ let mins=Math.floor(sec/60);
+ let rem=sec%60;
+ return `${mins}m ${rem}s`;
+}
 function renderHistory(){
  const settled=predictions.filter(p=>p.settled),wins=settled.filter(p=>p.result===p.side).length;
  const pending=predictions.filter(p=>!p.settled);
