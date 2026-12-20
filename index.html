@@ -205,19 +205,41 @@ function analyze(c){
  processEarlyPrediction(last.t);
  updateEarlyPanel();
 }
+
 function processEarlyPrediction(candleTime){
- const m=currentMarket();if(!m||!latestAnalysis)return;
- // Evaluate only once per newly completed/current one-minute candle.
- if(lastProcessedCandle===candleTime)return;
- lastProcessedCandle=candleTime;
+ const m=currentMarket();
+ if(!m||!latestAnalysis)return;
+
  const {side,agreement,upVotes,downVotes}=latestAnalysis;
+
+ // Only save the first qualifying directional signal.
  if(side==='WAIT'||agreement<2)return;
+
+ // Never create duplicate calls for the same contract.
  if(predictions.some(p=>p.ticker===m.ticker))return;
+
  const closeAt=parseTime(m.close_time||m.expiration_time);
  const createdAt=Date.now();
- predictions.unshift({ticker:m.ticker,title:m.title||m.ticker,side,score:agreement,upVotes,downVotes,createdAt,closeAt,settled:null,result:null});
- predictions=predictions.slice(0,100);savePredictions();renderHistory();
+
+ predictions.unshift({
+  ticker:m.ticker,
+  title:m.title||m.ticker,
+  side,
+  score:agreement,
+  upVotes,
+  downVotes,
+  createdAt,
+  closeAt,
+  settled:null,
+  result:null
+ });
+
+ predictions=predictions.slice(0,100);
+ savePredictions();
+ renderHistory();
+ updateEarlyPanel();
 }
+
 
 function updateEarlyPanel(){
  const m=currentMarket();
