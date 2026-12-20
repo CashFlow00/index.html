@@ -218,23 +218,54 @@ function processEarlyPrediction(candleTime){
  predictions.unshift({ticker:m.ticker,title:m.title||m.ticker,side,score:agreement,upVotes,downVotes,createdAt,closeAt,settled:null,result:null});
  predictions=predictions.slice(0,100);savePredictions();renderHistory();
 }
+
 function updateEarlyPanel(){
- const m=currentMarket(),p=m?predictions.find(x=>x.ticker===m.ticker):null;
+ const m=currentMarket();
+ const p=m?predictions.find(x=>x.ticker===m.ticker):null;
+
  if(!p){
   const a=latestAnalysis;
+
   if(a&&a.side!=='WAIT'&&a.agreement>=2){
-   $('earlySignal').textContent='DEVELOPING '+a.side;$('earlySignal').className='signal '+(a.side==='UP'?'up':'down');
-   $('earlyReason').textContent=`${a.agreement}/5 indicators currently lean ${a.side} (${a.upVotes} UP, ${a.downVotes} DOWN). A call is saved on the next new candle.`;
-  }else{$('earlySignal').textContent='WAIT';$('earlySignal').className='signal wait';$('earlyReason').textContent='Waiting for at least 2 indicators to agree.'}
-  $('earlyTime').textContent='—';$('leadTime').textContent='—';$('predictionStatus').textContent='Not called';return;
+   $('earlySignal').textContent='DEVELOPING '+a.side;
+   $('earlySignal').className='signal '+(a.side==='UP'?'up':'down');
+
+   $('earlyReason').textContent=
+    `${a.agreement}/5 indicators lean ${a.side} (${a.upVotes} UP, ${a.downVotes} DOWN). Waiting for a confirmed early call.`;
+
+   $('earlyTime').textContent='Waiting for first call';
+   const closeAt=m?parseTime(m.close_time||m.expiration_time):null;
+   $('leadTime').textContent=closeAt?formatDuration(Math.max(0,closeAt-Date.now())):'—';
+   $('predictionStatus').textContent='Developing';
+  }else{
+   $('earlySignal').textContent='WAIT';
+   $('earlySignal').className='signal wait';
+   $('earlyReason').textContent='Waiting for at least 2 indicators to agree.';
+   $('earlyTime').textContent='—';
+   $('leadTime').textContent='—';
+   $('predictionStatus').textContent='Not called';
+  }
+  return;
  }
- $('earlySignal').textContent='EARLY '+p.side;$('earlySignal').className='signal '+(p.side==='UP'?'up':'down');
- $('earlyReason').textContent=`First recorded at ${p.score}/5 (${p.upVotes} UP, ${p.downVotes} DOWN). This first call is locked for tracking.`;
+
+ $('earlySignal').textContent='EARLY '+p.side;
+ $('earlySignal').className='signal '+(p.side==='UP'?'up':'down');
+
+ $('earlyReason').textContent=
+  `First recorded at ${p.score}/5 (${p.upVotes} UP, ${p.downVotes} DOWN).`;
+
  $('earlyTime').textContent=new Date(p.createdAt).toLocaleTimeString();
- const remaining=p.closeAt?Math.max(0,p.closeAt-Date.now()):null;
-$('leadTime').textContent=remaining!==null?formatDuration(remaining):'—';
- $('predictionStatus').textContent=p.settled?(p.result===p.side?'CORRECT':'INCORRECT'):'Pending';
+
+ const closeAt=parseTime(m.close_time||m.expiration_time)||p.closeAt;
+ const remaining=closeAt?Math.max(0,closeAt-Date.now()):null;
+
+ $('leadTime').textContent=
+  remaining!==null?formatDuration(remaining):'—';
+
+ $('predictionStatus').textContent=
+  p.settled?(p.result===p.side?'CORRECT':'INCORRECT'):'Pending';
 }
+
 function formatDuration(ms){
  let sec=Math.floor(ms/1000);
  let mins=Math.floor(sec/60);
