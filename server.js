@@ -14,7 +14,7 @@ app.get("/markets", async (req, res) => {
     const cursor = req.query.cursor || "";
 
     let url =
-      "https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&limit=100";
+    "https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&status=open&limit=100";
 
     if (cursor) {
       url += "&cursor=" + encodeURIComponent(cursor);
