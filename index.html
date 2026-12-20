@@ -109,6 +109,7 @@ async function loadCandles(){
   $('connection').textContent='Live public BTC candles loaded. Kalshi data is shown separately.';
  }catch(e){$('connection').textContent='BTC candle feed unavailable: '+e.message}
 }
+  
 function analyze(c){
  const closes=c.map(x=>x.close),last=c[c.length-1],prev=c[c.length-6];
  const e9=ema(closes.slice(-60),9),e21=ema(closes.slice(-60),21),rv=rsi(closes,14);
@@ -116,18 +117,50 @@ function analyze(c){
  const range=Math.max(.0000001,last.high-last.low),body=Math.abs(last.close-last.open);
  const upper=last.high-Math.max(last.open,last.close),lower=Math.min(last.open,last.close)-last.low;
  const bullC=last.close>last.open,bearC=last.close<last.open;
- let votes=0,notes=[];
- if(e9>e21){votes++;notes.push('EMA trend up')}else{votes--;notes.push('EMA trend down')}
- if(mom>0.025){votes++;notes.push('short-term momentum up')}else if(mom<-.025){votes--;notes.push('short-term momentum down')}
- if(rv!==null){if(rv>=52&&rv<72){votes++;notes.push('RSI supports upside')}else if(rv<=48&&rv>28){votes--;notes.push('RSI supports downside')}}
- if(bullC&&lower>upper*1.15){votes++;notes.push('lower-wick rejection')}else if(bearC&&upper>lower*1.15){votes--;notes.push('upper-wick rejection')}
- if(bullC&&body/range>.55){votes++;notes.push('strong bullish candle')}else if(bearC&&body/range>.55){votes--;notes.push('strong bearish candle')}
+
+ let upVotes=0,downVotes=0,notes=[];
+
+ if(e9>e21){upVotes++;notes.push('EMA trend up')}
+ else if(e9<e21){downVotes++;notes.push('EMA trend down')}
+
+ if(mom>0.025){upVotes++;notes.push('short-term momentum up')}
+ else if(mom<-.025){downVotes++;notes.push('short-term momentum down')}
+
+ if(rv!==null){
+  if(rv>=52&&rv<72){upVotes++;notes.push('RSI supports upside')}
+  else if(rv<=48&&rv>28){downVotes++;notes.push('RSI supports downside')}
+ }
+
+ if(bullC&&lower>upper*1.15){upVotes++;notes.push('lower-wick rejection')}
+ else if(bearC&&upper>lower*1.15){downVotes++;notes.push('upper-wick rejection')}
+
+ if(bullC&&body/range>.55){upVotes++;notes.push('strong bullish candle')}
+ else if(bearC&&body/range>.55){downVotes++;notes.push('strong bearish candle')}
+
+ const agreement=Math.max(upVotes,downVotes);
+ const sideVotes=upVotes>=downVotes?'UP':'DOWN';
+ const strength=agreement;
+
  let side='WAIT',cls='wait';
- if(votes>=3){side='UP';cls='up'}else if(votes<=-3){side='DOWN';cls='down'}
- $('signal').textContent=side;$('signal').className='signal '+cls;
+
+ if(upVotes>downVotes){
+  if(agreement>=5){side='STRONG UP';cls='up'}
+  else if(agreement>=4){side='CONFIRMED UP';cls='up'}
+  else if(agreement===3){side='UP LEAN';cls='up'}
+  else if(agreement===2){side='EARLY UP LEAN';cls='wait'}
+ }
+ else if(downVotes>upVotes){
+  if(agreement>=5){side='STRONG DOWN';cls='down'}
+  else if(agreement>=4){side='CONFIRMED DOWN';cls='down'}
+  else if(agreement===3){side='DOWN LEAN';cls='down'}
+  else if(agreement===2){side='EARLY DOWN LEAN';cls='wait'}
+ }
+ $('signal').textContent=side;
+ $('signal').className='signal '+cls;
  $('reason').textContent=notes.join(' · ')||'Signals are mixed; wait for more confirmation.';
- $('score').textContent=`${Math.abs(votes)} / 5`;
- $('strength').style.width=(Math.abs(votes)/5*100)+'%';
+ $('score').textContent=`${agreement} / 5 (${upVotes} UP, ${downVotes} DOWN)`;
+ $('strength').style.width=(agreement/5*100)+'%';
+
  $('rsi').textContent=rv===null?'—':rv.toFixed(1);
  $('rsiNote').textContent=rv===null?'Not enough data':rv>70?'Overbought zone':rv<30?'Oversold zone':'Middle range';
  $('ema').textContent=(e9>e21?'Bullish':'Bearish');
