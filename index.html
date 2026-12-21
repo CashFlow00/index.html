@@ -19,6 +19,13 @@ small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:
 .stat-card{background:#101a2b;border:1px solid var(--line);border-radius:11px;padding:10px}
 .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px;min-width:420px}th,td{text-align:left;padding:9px 7px;border-top:1px solid var(--line)}th{color:var(--muted);font-weight:600}
 @media(max-width:560px){main{padding:12px}.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.value{font-size:18px}.signal{font-size:26px}}
+
+.reversal-up{color:var(--green)}.reversal-down{color:var(--red)}
+.reversal-meter{height:8px;background:#29364c;border-radius:20px;overflow:hidden;margin-top:8px}
+.reversal-fill{height:100%;width:0;background:var(--yellow);transition:width .2s}
+.signal-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.signal-chip{background:#101a2b;border:1px solid var(--line);border-radius:9px;padding:9px;font-size:12px;color:var(--muted)}
+.signal-chip.active{border-color:var(--yellow);color:var(--text)}
 </style>
 </head>
 <body><main>
@@ -48,6 +55,29 @@ small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:
 <p class="sub">A developing direction appears when at least 2 indicators agree. An early call is saved after 2 consecutive one-minute candle readings with at least 3 indicators agreeing in the same direction. A saved call is never rewritten.</p>
 </section>
 
+
+<section class="panel">
+<div class="label">EARLY REVERSAL DETECTOR</div>
+<div class="signal wait" id="reversalSignal">NO REVERSAL WARNING</div>
+<p id="reversalReason">Watching for momentum to turn against the current trend.</p>
+<div class="row">
+ <div class="metric"><div class="label">REVERSAL SCORE</div><div class="value" id="reversalScore">0 / 5</div></div>
+ <div class="metric"><div class="label">REVERSAL DIRECTION</div><div class="value" id="reversalDirection">—</div></div>
+ <div class="metric"><div class="label">WARNING LEVEL</div><div class="value" id="reversalLevel">—</div></div>
+</div>
+<div class="reversal-meter"><div class="reversal-fill" id="reversalStrength"></div></div>
+<div class="signal-list">
+ <div class="signal-chip" id="revRsi">RSI turn</div>
+ <div class="signal-chip" id="revMacd">MACD recovery</div>
+ <div class="signal-chip" id="revEma">EMA reclaim</div>
+ <div class="signal-chip" id="revStructure">Price structure</div>
+ <div class="signal-chip" id="revVolume">Volume pressure</div>
+</div>
+<p class="sub">A warning is separate from the main UP/DOWN call. EARLY WARNING begins at 2/5; DEVELOPING at 3/5; stronger confirmation at 4/5 or 5/5. A reversal can fail and is not a probability of winning.</p>
+<div class="section-title" style="margin-top:14px">REVERSAL TRACK RECORD</div>
+<div class="row"><div class="metric"><div class="label">SETTLED REVERSALS</div><div class="value" id="reversalSettled">0</div></div><div class="metric"><div class="label">ACCURACY</div><div class="value" id="reversalAccuracy">—</div></div><div class="metric"><div class="label">PENDING</div><div class="value" id="reversalPending">0</div></div></div>
+<div id="reversalHistory"><small>No reversal warnings recorded yet.</small></div>
+</section>
 <section class="panel">
 <div class="label" style="margin-bottom:10px">INDICATORS</div><div class="grid2">
  <div class="metric"><div class="label">RSI (14)</div><div class="value" id="rsi">—</div><small id="rsiNote">—</small></div>
@@ -100,6 +130,7 @@ small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:
 <p class="status" style="margin-top:10px">Old records remain in local browser storage. Older records without indicator/timing metadata are included in overall and direction statistics, but not retroactively assigned to breakdown categories.</p>
 </section>
 
+
 <section class="panel warn"><strong>Before acting</strong>
 <p class="sub">This tool uses public BTC candles and public Kalshi market data. The signal is not a calibrated win probability and can be wrong. Confirm the selected contract's exact settlement wording, target, fees and available price inside Kalshi. Paper-test before risking money. No trades are placed.</p></section>
 <footer class="status">BTC candles refresh every 5 seconds; Kalshi markets refresh every 5 seconds; settlements check every 60 seconds. History is stored in this browser on this device.</footer>
@@ -110,7 +141,8 @@ const BASE='https://btc-analyzer-server-2026.onrender.com';
 const $=id=>document.getElementById(id);
 const STORAGE_KEY='btc15m_early_predictions_v1';
 const HISTORY_KEY='btc15m_signal_history_v1';
-let markets=[],latestAnalysis=null,predictions=loadJSON(STORAGE_KEY),history=loadJSON(HISTORY_KEY);
+const REVERSAL_KEY='btc15m_reversal_history_v1';
+let markets=[],latestAnalysis=null,predictions=loadJSON(STORAGE_KEY),history=loadJSON(HISTORY_KEY),reversals=loadJSON(REVERSAL_KEY);
 let signalStreak={ticker:null,side:null,count:0,lastCandle:null},activeTicker=null,lastMarketRefresh=0;
 // Upgrade older locally saved early-call records to the current outcome format.
 for(const p of predictions){if(p.settled&&!p.outcome&&p.result&&p.side){const r=String(p.result).toUpperCase();p.outcome=(r===p.side)?'WIN':(r==='UP'||r==='DOWN')?(r===p.side?'WIN':'LOSS'):null;}}
@@ -134,6 +166,7 @@ function recordSignal(side,a){
  history.push({ticker:m.ticker,title:m.title||m.ticker,side,closeTime:m.close_time||m.expiration_time||null,recordedAt:Date.now(),outcome:null,result:null,score:a?a.agreement:null,upVotes:a?a.upVotes:null,downVotes:a?a.downVotes:null,remainingMs:remaining,timeBucket:timeBucket(remaining),phase:'FIRST SIGNAL',candleTime:a?a.candleTime:null});
  saveHistory();
 }
+
 function recordEarlySignal(m,a,candleTime){
  if(!m||predictions.some(p=>p.ticker===m.ticker))return;
  const remaining=currentRemaining(m),createdAt=Date.now();
@@ -144,10 +177,12 @@ function marketResultToOutcome(side,result){return ((side==='UP'&&result==='yes'
 async function checkSettlements(){
  try{
   const r=await fetch(BASE+'/settled-markets');if(!r.ok)throw Error('Settlement endpoint HTTP '+r.status);
-  const d=await r.json(),settled=d.markets||[];let historyChanged=false,predChanged=false;
+  const d=await r.json(),settled=d.markets||[];let historyChanged=false,predChanged=false,revChanged=false;
   for(const item of history){if(item.outcome)continue;const found=settled.find(m=>m.ticker===item.ticker),result=String(found&&found.result||'').toLowerCase();if(!['yes','no'].includes(result))continue;item.result=result;item.outcome=marketResultToOutcome(item.side,result);item.settledAt=Date.now();historyChanged=true}
   for(const p of predictions){if(p.settled)continue;const found=settled.find(m=>m.ticker===p.ticker),result=String(found&&found.result||'').toLowerCase();if(!['yes','no'].includes(result))continue;p.result=result;p.settled=true;p.outcome=marketResultToOutcome(p.side,result);p.settledAt=Date.now();predChanged=true}
   if(historyChanged){persist(HISTORY_KEY,history)}if(predChanged){savePredictions();renderEarlyHistory();updateEarlyPanel()}
+  for(const p of reversals){if(p.settled)continue;const found=settled.find(m=>m.ticker===p.ticker),result=String(found&&found.result||'').toLowerCase();if(!['yes','no'].includes(result))continue;p.result=result;p.settled=true;p.outcome=marketResultToOutcome(p.side,result);p.settledAt=Date.now();revChanged=true}
+  if(revChanged){persist(REVERSAL_KEY,reversals);renderReversalHistory()}
   renderSettlementHistory();$('trackingStatus').textContent=`Settlement check complete · ${settled.length} settled market(s) received.`;
  }catch(e){$('trackingStatus').textContent='Settlement check unavailable: '+e.message}
 }
@@ -188,7 +223,8 @@ async function loadMarkets(){
    if(previous)$('rolloverStatus').textContent='New 15-minute market detected. Live call state reset; saved history preserved.';
    else $('rolloverStatus').textContent='Active 15-minute market selected automatically.';
   }
-  lastMarketRefresh=Date.now();showMarket();
+   
+lastMarketRefresh=Date.now();showMarket();
   $('connection').textContent='Live BTC candles and Kalshi market list connected when available.';
  }catch(e){$('connection').textContent='Kalshi market data unavailable: '+e.message}
 }
@@ -217,6 +253,75 @@ async function loadCandles(){
   $('connection').textContent='Live public BTC candles loaded. Kalshi data is shown separately.';
  }catch(e){$('connection').textContent='BTC candle feed unavailable: '+e.message}
 }
+
+function macdHistogram(values){
+ if(values.length<35)return null;
+ const line=[];
+ for(let i=0;i<values.length;i++){
+  const slice=values.slice(0,i+1);
+  if(slice.length<26)continue;
+  line.push(ema(slice,12)-ema(slice,26));
+ }
+ if(line.length<10)return null;
+ const signal=ema(line.slice(-30),9);
+ return line[line.length-1]-signal;
+}
+function detectReversal(c,closes,e9,e21,rv,last){
+ const priorCloses=closes.slice(0,-1),priorRsi=rsi(priorCloses,14),priorE9=ema(closes.slice(-61,-1),9);
+ const prevMacd=macdHistogram(closes.slice(0,-1)),nowMacd=macdHistogram(closes);
+ const recent=c.slice(-6),older=c.slice(-12,-6);
+ const recentLow=Math.min(...recent.slice(0,4).map(x=>x.low)),latestLow=Math.min(...recent.slice(-2).map(x=>x.low));
+ const recentHigh=Math.max(...recent.slice(0,4).map(x=>x.high)),latestHigh=Math.max(...recent.slice(-2).map(x=>x.high));
+ const avgVol=recent.slice(0,5).reduce((a,x)=>a+x.vol,0)/5;
+ const bull=last.close>last.open,bear=last.close<last.open;
+ const up=[],down=[];
+ if(rv!==null&&priorRsi!==null){if(priorRsi<40&&rv>priorRsi+1.5)up.push('RSI turning up');if(priorRsi>60&&rv<priorRsi-1.5)down.push('RSI turning down')}
+ if(nowMacd!==null&&prevMacd!==null){if(nowMacd>prevMacd&&nowMacd<0)up.push('MACD recovering below zero');if(nowMacd<prevMacd&&nowMacd>0)down.push('MACD weakening above zero')}
+ if(priorE9!==null){if(last.close>e9&&closes[closes.length-2]<=priorE9)up.push('Price reclaimed EMA 9');if(last.close<e9&&closes[closes.length-2]>=priorE9)down.push('Price lost EMA 9')}
+ if(latestLow>recentLow&&bull)up.push('Higher low / bullish response');if(latestHigh<recentHigh&&bear)down.push('Lower high / bearish response');
+ if(avgVol>0&&last.vol>avgVol*1.2){if(bull)up.push('Volume-backed buying');if(bear)down.push('Volume-backed selling')}
+ const trend=e9>e21?'UP':e9<e21?'DOWN':'NEUTRAL';
+ let side='WAIT',signals=[];
+ if(trend==='DOWN'&&up.length>=2&&up.length>down.length){side='UP';signals=up}
+ else if(trend==='UP'&&down.length>=2&&down.length>up.length){side='DOWN';signals=down}
+ else if(trend==='NEUTRAL'){if(up.length>=3&&up.length>down.length){side='UP';signals=up}else if(down.length>=3&&down.length>up.length){side='DOWN';signals=down}}
+ return {side,score:signals.length,signals,upCount:up.length,downCount:down.length,trend};
+}
+
+function recordReversal(m,rev,candleTime){
+ if(!m||rev.side==='WAIT'||rev.score<2||reversals.some(x=>x.ticker===m.ticker))return;
+ reversals.unshift({ticker:m.ticker,title:m.title||m.ticker,side:rev.side,score:rev.score,signals:rev.signals,trend:rev.trend,createdAt:Date.now(),candleTime,result:null,outcome:null,settled:false});
+ reversals=reversals.slice(0,200);persist(REVERSAL_KEY,reversals);renderReversalHistory();
+}
+function renderReversalHistory(){
+ const settled=reversals.filter(x=>x.settled&&x.outcome),wins=settled.filter(x=>x.outcome==='WIN').length,pending=reversals.filter(x=>!x.settled);
+ $('reversalSettled').textContent=settled.length;$('reversalAccuracy').textContent=settled.length?(wins/settled.length*100).toFixed(1)+'%':'—';$('reversalPending').textContent=pending.length;
+ const host=$('reversalHistory');host.innerHTML='';
+ if(!reversals.length){host.innerHTML='<small>No reversal warnings recorded yet.</small>';return}
+ reversals.slice(0,8).forEach(p=>{
+  const item=document.createElement('div');item.className='history-item';
+  const head=document.createElement('div');head.className=p.side==='UP'?'up':'down';head.textContent=`${p.ticker} · ${p.side} REVERSAL · ${p.score}/5`;item.appendChild(head);
+  const detail=document.createElement('small');detail.textContent=`${new Date(p.createdAt).toLocaleString()} · Against ${p.trend} trend · ${p.settled?p.outcome:'Awaiting settlement'}`;item.appendChild(detail);
+  if(!p.settled){const actions=document.createElement('div');actions.className='history-actions';[['UP','Mark result UP'],['DOWN','Mark result DOWN']].forEach(([result,label])=>{const b=document.createElement('button');b.textContent=label;b.addEventListener('click',()=>settleReversal(p.ticker,result));actions.appendChild(b)});item.appendChild(actions)}
+  host.appendChild(item);
+ });
+}
+function settleReversal(ticker,result){
+ const p=reversals.find(x=>x.ticker===ticker&&!x.settled);if(!p)return;
+ p.settled=true;p.result=result.toLowerCase();p.outcome=marketResultToOutcome(p.side,p.result);p.settledAt=Date.now();persist(REVERSAL_KEY,reversals);renderReversalHistory();
+}
+function updateReversalPanel(rev){
+ const names=[['revRsi','RSI turn','rsi'],['revMacd','MACD recovery','macd'],['revEma','EMA reclaim','ema'],['revStructure','Price structure','structure'],['revVolume','Volume pressure','volume']];
+ const all=['RSI turning','MACD recovering','Price reclaimed','Higher low','Volume-backed buying','RSI turning','MACD weakening','Price lost','Lower high','Volume-backed selling'];
+ names.forEach(([id,label])=>{const el=$(id);const active=rev.signals.some(x=>x.toLowerCase().includes(label.toLowerCase().split(' ')[0])|| (id==='revStructure'&&x.includes('high')) || (id==='revVolume'&&x.includes('Volume-backed')));el.classList.toggle('active',active);el.textContent=label+(active?' · active':'')});
+ const saved=currentMarket()?reversals.find(x=>x.ticker===currentMarket().ticker):null;
+ const side=saved?saved.side:rev.side,score=saved?saved.score:rev.score;
+ if(side==='WAIT'||score<2){$('reversalSignal').textContent='NO REVERSAL WARNING';$('reversalSignal').className='signal wait';$('reversalReason').textContent=`Current larger trend: ${rev.trend}. Waiting for at least 2 reversal clues.`;$('reversalDirection').textContent='—';$('reversalLevel').textContent='—'}
+ else {const level=score>=4?'STRONGER CONFIRMATION':score>=3?'DEVELOPING':'EARLY WARNING';$('reversalSignal').textContent=side+' REVERSAL · '+level;$('reversalSignal').className='signal '+(side==='UP'?'up':'down');$('reversalReason').textContent=`Possible ${side} reversal against the ${rev.trend} trend. ${saved?'First warning saved for this contract.':rev.signals.join(' · ')}`;$('reversalDirection').textContent=side;$('reversalLevel').textContent=level}
+ $('reversalScore').textContent=`${score} / 5`;$('reversalStrength').style.width=(score/5*100)+'%';
+ if(saved){names.forEach(([id,label])=>$(id).classList.toggle('active',saved.signals.some(x=>x.toLowerCase().includes(label.toLowerCase().split(' ')[0]))))}
+}
+
 function analyze(c){
  const closes=c.map(x=>x.close),last=c[c.length-1],prev=c[c.length-6];
  const e9=ema(closes.slice(-60),9),e21=ema(closes.slice(-60),21),rv=rsi(closes,14),mom=(last.close-prev.close)/prev.close*100;
@@ -230,6 +335,7 @@ function analyze(c){
  if(bullC&&body/range>.55){upVotes++;notes.push('strong bullish candle')}else if(bearC&&body/range>.55){downVotes++;notes.push('strong bearish candle')}
  const agreement=Math.max(upVotes,downVotes),side=upVotes>downVotes?'UP':downVotes>upVotes?'DOWN':'WAIT';
  latestAnalysis={upVotes,downVotes,agreement,side,notes,candleTime:last.t};
+ const reversal=detectReversal(c,closes,e9,e21,rv,last);latestAnalysis.reversal=reversal;
  let signal='WAIT',cls='wait';
  if(side==='UP'){if(agreement>=5){signal='STRONG UP';cls='up'}else if(agreement>=4){signal='CONFIRMED UP';cls='up'}else if(agreement===3){signal='UP LEAN';cls='up'}else if(agreement===2){signal='EARLY UP LEAN';cls='wait'}}
  if(side==='DOWN'){if(agreement>=5){signal='STRONG DOWN';cls='down'}else if(agreement>=4){signal='CONFIRMED DOWN';cls='down'}else if(agreement===3){signal='DOWN LEAN';cls='down'}else if(agreement===2){signal='EARLY DOWN LEAN';cls='wait'}}
@@ -239,7 +345,8 @@ function analyze(c){
  $('ema').textContent=e9>e21?'Bullish':e9<e21?'Bearish':'Neutral';$('emaNote').textContent=`9: ${fmt(e9)} · 21: ${fmt(e21)}`;
  $('momentum').textContent=(mom>=0?'+':'')+mom.toFixed(3)+'%';$('momentum').className='value '+(mom>0?'up':mom<0?'down':'');
  $('candle').textContent=bullC?'Bullish':bearC?'Bearish':'Doji';$('wick').textContent=`Upper wick ${(upper/range*100).toFixed(0)}% · Lower wick ${(lower/range*100).toFixed(0)}%`;
- recordSignal(side,latestAnalysis);processEarlyPrediction(last.t);updateEarlyPanel();
+
+recordSignal(side,latestAnalysis);processEarlyPrediction(last.t);updateEarlyPanel();updateReversalPanel(reversal);recordReversal(currentMarket(),reversal,last.t);
 }
 function processEarlyPrediction(candleTime){
  const m=currentMarket(),a=latestAnalysis;if(!m||!a)return;
@@ -291,7 +398,36 @@ function settlePrediction(ticker,result){
 $('refresh').addEventListener('click',async()=>{await Promise.all([loadMarkets(),loadCandles(),checkSettlements()])});
 $('checkSettlements').addEventListener('click',checkSettlements);
 $('marketSelect').addEventListener('change',()=>{const m=currentMarket();if(m&&m.ticker!==activeTicker){activeTicker=m.ticker;signalStreak={ticker:m.ticker,side:null,count:0,lastCandle:null};$('rolloverStatus').textContent='Market changed manually. Live call state reset; history preserved.'}showMarket();updateEarlyPanel()});
-$('clearHistory').addEventListener('click',()=>{if(confirm('Delete all saved early-call and settlement history from this browser? This cannot be undone.')){predictions=[];history=[];savePredictions();saveHistory();renderEarlyHistory();renderSettlementHistory();updateEarlyPanel()}});
-renderEarlyHistory();renderSettlementHistory();
+$('clearHistory').addEventListener('click',()=>{if(confirm('Delete all saved early-call and settlement history from this browser? This cannot be undone.')){predictions=[];history=[];reversals=[];savePredictions();saveHistory();persist(REVERSAL_KEY,reversals);renderEarlyHistory();renderSettlementHistory();renderReversalHistory();updateEarlyPanel()}});
+renderEarlyHistory();renderSettlementHistory();renderReversalHistory();
 (async()=>{await Promise.all([loadMarkets(),loadCandles(),checkSettlements()]);setInterval(loadCandles,5000);setInterval(loadMarkets,5000);setInterval(checkSettlements,60000);setInterval(updateCountdown,1000)})();
 </script></body></html>
+
+
+  
+
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+
+  
+
+
+  
+
+
+
+
+
+
+  
