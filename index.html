@@ -113,7 +113,7 @@ small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:
 const BASE='https://btc-analyzer-server-2026.onrender.com';
 const $=id=>document.getElementById(id);
 const STORAGE_KEY='btc15m_early_predictions_v1';
-let markets=[],latestAnalysis=null,lastProcessedCandle=null,predictions=loadPredictions();
+let markets=[],latestAnalysis=null,lastProcessedCandle=null,predictions=loadPredictions(),signalStreak={ticker:null,side:null,count:0,lastCandle:null};
 const HISTORY_KEY='btc15m_signal_history_v1';
 let history=loadHistory();
 function loadHistory(){try{return JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]')}catch(e){return []}}
@@ -212,9 +212,24 @@ function processEarlyPrediction(candleTime){
 
  const {side,agreement,upVotes,downVotes}=latestAnalysis;
 
- if(side==='WAIT'||agreement<3)return;
-
  if(predictions.some(p=>p.ticker===m.ticker))return;
+
+ if(side==='WAIT'||agreement<3){
+  signalStreak={ticker:m.ticker,side:null,count:0,lastCandle:candleTime};
+  return;
+ }
+
+ if(signalStreak.ticker!==m.ticker||signalStreak.side!==side){
+  signalStreak={ticker:m.ticker,side,count:1,lastCandle:candleTime};
+  return;
+ }
+
+ if(signalStreak.lastCandle===candleTime)return;
+
+ signalStreak.count++;
+ signalStreak.lastCandle=candleTime;
+
+ if(signalStreak.count<2)return;
 
  const closeAt=parseTime(m.close_time||m.expiration_time);
  const createdAt=Date.now();
@@ -229,7 +244,7 @@ function processEarlyPrediction(candleTime){
   createdAt,
   closeAt,
   candleTime,
-  confirmationCount:1,
+  confirmationCount:signalStreak.count,
   settled:null,
   result:null
  });
@@ -237,8 +252,6 @@ function processEarlyPrediction(candleTime){
  predictions=predictions.slice(0,100);
  savePredictions();
  renderHistory();
- updateEarlyPanel();
-}
  updateEarlyPanel();
 }
 
