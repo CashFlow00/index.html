@@ -212,10 +212,8 @@ function processEarlyPrediction(candleTime){
 
  const {side,agreement,upVotes,downVotes}=latestAnalysis;
 
- // Only save the first qualifying directional signal.
- if(side==='WAIT'||agreement<2)return;
+ if(side==='WAIT'||agreement<3)return;
 
- // Never create duplicate calls for the same contract.
  if(predictions.some(p=>p.ticker===m.ticker))return;
 
  const closeAt=parseTime(m.close_time||m.expiration_time);
@@ -230,6 +228,8 @@ function processEarlyPrediction(candleTime){
   downVotes,
   createdAt,
   closeAt,
+  candleTime,
+  confirmationCount:1,
   settled:null,
   result:null
  });
@@ -237,6 +237,8 @@ function processEarlyPrediction(candleTime){
  predictions=predictions.slice(0,100);
  savePredictions();
  renderHistory();
+ updateEarlyPanel();
+}
  updateEarlyPanel();
 }
 
