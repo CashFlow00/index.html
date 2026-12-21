@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC 15-Minute Signal Analyzer</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1220;--panel:#151f32;--muted:#9eabc1;--line:#2a3850;--text:#edf3ff;--green:#35d39a;--red:#ff6b78;--yellow:#f4c66a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:900px;margin:auto;padding:18px}h1{font-size:23px;margin:4px 0}p{color:var(--muted);line-height:1.45}.sub{font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:15px;margin:14px 0}
+.row{display:flex;gap:12px;flex-wrap:wrap}.metric{flex:1;min-width:115px}.label{color:var(--muted);font-size:12px}.value{font-size:21px;font-weight:700;margin-top:4px}
+.signal{font-size:30px;font-weight:800;letter-spacing:.4px;overflow-wrap:anywhere}.up{color:var(--green)}.down{color:var(--red)}.wait{color:var(--yellow)}
+button,select{background:#23324b;color:var(--text);border:1px solid #3a4d6c;border-radius:10px;padding:11px 13px;font-size:14px}
+button{cursor:pointer}button:active{opacity:.8}button:disabled{opacity:.4;cursor:not-allowed}
+.bar{height:8px;background:#29364c;border-radius:20px;overflow:hidden;margin-top:8px}.fill{height:100%;background:var(--green);width:0}
+small{color:var(--muted)}.warn{border-left:3px solid var(--yellow);padding-left:10px}.status{font-size:12px;color:var(--muted)}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.history-item{border-top:1px solid var(--line);padding:10px 0}.history-item:first-child{border-top:0}.history-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:7px}.history-actions button{padding:7px 9px;font-size:12px}
+.section-title{font-size:13px;font-weight:700;letter-spacing:.3px}.stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}
+.stat-card{background:#101a2b;border:1px solid var(--line);border-radius:11px;padding:10px}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px;min-width:420px}th,td{text-align:left;padding:9px 7px;border-top:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+@media(max-width:560px){main{padding:12px}.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.value{font-size:18px}.signal{font-size:26px}}
+
+.reversal-up{color:var(--green)}.reversal-down{color:var(--red)}
+.reversal-meter{height:8px;background:#29364c;border-radius:20px;overflow:hidden;margin-top:8px}
+.reversal-fill{height:100%;width:0;background:var(--yellow);transition:width .2s}
+.signal-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.signal-chip{background:#101a2b;border:1px solid var(--line);border-radius:9px;padding:9px;font-size:12px;color:var(--muted)}
+.signal-chip.active{border-color:var(--yellow);color:var(--text)}
+
+.alert-center{border-color:#43536f}.alert-feed{display:grid;gap:8px;margin-top:12px;max-height:310px;overflow:auto}
+.alert-item{border:1px solid var(--line);border-left:4px solid var(--yellow);background:#101a2b;border-radius:10px;padding:10px}
+.alert-item.high{border-left-color:var(--red)}.alert-item.medium{border-left-color:var(--yellow)}.alert-item.low{border-left-color:#70a9ff}
+.alert-item b{display:block;margin-bottom:3px}.alert-item small{display:block;line-height:1.4}
+.alert-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.alert-controls label{font-size:12px;color:var(--muted)}
+.alert-controls input[type=range]{width:110px;vertical-align:middle}.alert-controls input[type=time]{background:#23324b;color:var(--text);border:1px solid #3a4d6c;border-radius:8px;padding:7px}
+.alert-toggle{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+
+</style>
+</head>
+<body><main>
+<header><div class="label">PERSONAL MARKET TOOL · SIGNALS ONLY</div><h1>BTC 15-Minute Signal Analyzer</h1>
+<p class="sub">Live BTC trend indicators plus Kalshi market reference. Signals are technical readings, not calibrated probabilities. No trades are placed.</p></header>
+
+<section class="panel">
+<div class="row" style="justify-content:space-between;align-items:center">
+  <div><div class="label">BITCOIN SPOT PRICE · BTC/USD</div><div class="value" id="spot">Connecting…</div></div>
+  <div style="text-align:right"><div class="label">DATA UPDATED</div><div id="updated">—</div></div>
+</div><div class="status" id="connection">Connecting to public market data…</div>
+</section>
+
+
+<section class="panel alert-center" aria-live="polite">
+ <div class="row" style="justify-content:space-between;align-items:center">
+  <div><div class="label">LIVE ALERT CENTER</div><div class="value" id="alertStatus">ALERTS ARMED</div></div>
+  <button id="enableNotifications" type="button">Enable phone/browser notifications</button>
+ </div>
+ <p class="sub">Distinct tones and on-screen alerts for early warnings, reversals, developing calls, confirmed calls, weakening signals, invalidations, and candle countdowns.</p>
+ <div class="alert-controls">
+  <label class="alert-toggle"><input id="soundEnabled" type="checkbox" checked> Sound ON</label>
+  <label>Volume <input id="alertVolume" type="range" min="0" max="100" value="55"><span id="alertVolumeLabel">55%</span></label>
+  <button id="testAlertSound" type="button">Test tones</button>
+  <label class="alert-toggle"><input id="browserNotifyEnabled" type="checkbox"> Browser notifications</label>
+ </div>
+ <div class="alert-controls" style="margin-top:10px">
+  <label>Mute sound from <input id="muteStart" type="time" value="22:00"></label>
+  <label>until <input id="muteEnd" type="time" value="07:00"></label>
+  <label class="alert-toggle"><input id="quietHoursEnabled" type="checkbox"> Quiet hours</label>
+ </div>
+ <div class="status" id="notificationStatus" style="margin-top:8px">Sound tones become available after your first tap. Browser notifications require permission.</div>
+ <div class="section-title" style="margin-top:14px">RECENT ALERTS</div>
+ <div id="alertFeed" class="alert-feed"><div class="alert-item low"><b>Analyzer ready</b><small>Alerts will appear here as live signals develop.</small></div></div>
+</section>
+
+<section class="panel">
+<div class="label">CURRENT TECHNICAL SIGNAL</div><div class="signal wait" id="signal">WAIT</div><p id="reason">Waiting for enough live candle data.</p>
+<div class="bar"><div class="fill" id="strength"></div></div>
+<div class="row" style="margin-top:8px;justify-content:space-between"><small>Indicator agreement</small><small id="score">0 / 5</small></div>
+</section>
+
+<section class="panel">
+<div class="label">PRE-CALL PREDICTION</div><div class="signal wait" id="earlySignal">WAIT</div><p id="earlyReason">Waiting for live indicator agreement.</p>
+<div class="row">
+ <div class="metric"><div class="label">EARLIEST CALL</div><div class="value" id="earlyTime">—</div></div>
+ <div class="metric"><div class="label">LEAD TIME TO CLOSE</div><div class="value" id="leadTime">—</div></div>
+ <div class="metric"><div class="label">PREDICTION STATUS</div><div class="value" id="predictionStatus">—</div></div>
+ <div class="metric"><div class="label">PRE-CALL STRENGTH</div><div class="value" id="preCallStrength">—</div></div>
+ <div class="metric"><div class="label">DIRECTIONAL EDGE</div><div class="value" id="preCallEdge">—</div></div>
+</div>
+<p class="sub">The pre-call uses 8 weighted technical checks. It shows a developing lean early, but saves a call only after a strong score and directional edge persist across 2 distinct one-minute candles. Reversal warnings can raise the confirmation threshold. A saved call is never rewritten.</p>
+</section>
+
+<section class="panel">
+<div class="label">CALL COUNTDOWN &amp; READINESS</div>
+<div class="row" style="margin-top:8px">
+ <div class="metric"><div class="label">NEXT 1-MINUTE CANDLE CLOSE</div><div class="value" id="candleCloseCountdown">Waiting for BTC feed…</div></div>
+ <div class="metric"><div class="label">CALL READINESS</div><div class="value" id="callReadiness">WAITING</div></div>
+ <div class="metric"><div class="label">QUALIFYING CANDLES</div><div class="value" id="callConfirmations">0 / 2</div></div>
+</div>
+<p id="callReadinessDetail" class="sub">The candle timer follows the latest Coinbase candle timestamp. A call is issued only when the pre-call score, directional edge, and two distinct qualifying candle readings meet the rules.</p>
+</section>
+
+
+<section class="panel">
+<div class="label">EARLY REVERSAL DETECTOR</div>
+<div class="signal wait" id="reversalSignal">NO REVERSAL WARNING</div>
+<p id="reversalReason">Watching for momentum to turn against the current trend.</p>
+<div class="row">
+ <div class="metric"><div class="label">REVERSAL SCORE</div><div class="value" id="reversalScore">0 / 5</div></div>
+ <div class="metric"><div class="label">REVERSAL DIRECTION</div><div class="value" id="reversalDirection">—</div></div>
+ <div class="metric"><div class="label">WARNING LEVEL</div><div class="value" id="reversalLevel">—</div></div>
+</div>
+<div class="reversal-meter"><div class="reversal-fill" id="reversalStrength"></div></div>
+<div class="signal-list">
+ <div class="signal-chip" id="revRsi">RSI turn</div>
+ <div class="signal-chip" id="revMacd">MACD recovery</div>
+ <div class="signal-chip" id="revEma">EMA reclaim</div>
+ <div class="signal-chip" id="revStructure">Price structure</div>
+ <div class="signal-chip" id="revVolume">Volume pressure</div>
+</div>
+<p class="sub">A warning is separate from the main UP/DOWN call. EARLY WARNING begins at 2/5; DEVELOPING at 3/5; stronger confirmation at 4/5 or 5/5. A reversal can fail and is not a probability of winning.</p>
+<div class="section-title" style="margin-top:14px">REVERSAL TRACK RECORD</div>
+<div class="row"><div class="metric"><div class="label">SETTLED REVERSALS</div><div class="value" id="reversalSettled">0</div></div><div class="metric"><div class="label">ACCURACY</div><div class="value" id="reversalAccuracy">—</div></div><div class="metric"><div class="label">PENDING</div><div class="value" id="reversalPending">0</div></div></div>
+<div id="reversalHistory"><small>No reversal warnings recorded yet.</small></div>
+</section>
+<section class="panel">
+<div class="label" style="margin-bottom:10px">INDICATORS</div><div class="grid2">
+ <div class="metric"><div class="label">RSI (14)</div><div class="value" id="rsi">—</div><small id="rsiNote">—</small></div>
+ <div class="metric"><div class="label">EMA 9 / EMA 21</div><div class="value" id="ema">—</div><small id="emaNote">—</small></div>
+ <div class="metric"><div class="label">5-MINUTE MOMENTUM</div><div class="value" id="momentum">—</div><small>Recent BTC candle movement</small></div>
+ <div class="metric"><div class="label">LATEST CANDLE</div><div class="value" id="candle">—</div><small id="wick">—</small></div>
+</div></section>
+
+<section class="panel">
+<div class="label">KALSHI BTC 15-MINUTE MARKET</div>
+<div class="row" style="align-items:center;margin:8px 0">
+<select id="marketSelect" style="flex:1;min-width:220px"><option>Loading open markets…</option></select><button id="refresh">Refresh</button>
+</div>
+<div class="row">
+ <div class="metric"><div class="label">MARKET TARGET / STRIKE</div><div class="value" id="strike">—</div></div>
+ <div class="metric"><div class="label">TIME TO CLOSE</div><div class="value" id="countdown">—</div></div>
+ <div class="metric"><div class="label">YES BID / NO BID</div><div class="value" id="quotes">—</div></div>
+</div><p class="sub" id="marketTitle">Market details will appear here.</p><div class="status" id="rolloverStatus">Automatic next-market selection is enabled.</div>
+</section>
+
+<section class="panel">
+<div class="row" style="justify-content:space-between;align-items:center">
+ <div><div class="label">EARLY-CALL TRACKER</div><div class="value" id="accuracy">0 settled · — accuracy</div></div>
+ <div><div class="label">WAITING FOR RESULT</div><div class="value" id="earlyPendingCount">0</div></div>
+</div><p class="sub">Early calls are checked against Kalshi settlements automatically when the server returns the market result. Manual result buttons are also available.</p>
+<div id="earlyHistory"><small>No predictions recorded yet.</small></div>
+</section>
+
+<section class="panel">
+<div class="row" style="justify-content:space-between;align-items:center">
+ <div><div class="label">SETTLEMENT PERFORMANCE</div><div class="sub" id="trackingStatus">Waiting for signal records.</div></div>
+ <button id="checkSettlements">Check settlements</button>
+</div>
+<div class="stat-grid">
+ <div class="stat-card"><div class="label">WINS</div><div class="value up" id="wins">0</div></div>
+ <div class="stat-card"><div class="label">LOSSES</div><div class="value down" id="losses">0</div></div>
+ <div class="stat-card"><div class="label">WIN RATE</div><div class="value" id="winRate">—</div></div>
+ <div class="stat-card"><div class="label">PENDING</div><div class="value" id="pending">0</div></div>
+</div>
+<div class="section-title" style="margin-top:18px">DIRECTION PERFORMANCE</div>
+<div class="table-wrap"><table><thead><tr><th>Direction</th><th>Wins</th><th>Losses</th><th>Settled</th><th>Win rate</th></tr></thead><tbody id="directionStats"></tbody></table></div>
+<div class="section-title" style="margin-top:18px">ACCURACY BY INDICATOR AGREEMENT</div>
+<div class="table-wrap"><table><thead><tr><th>Agreement</th><th>Wins</th><th>Losses</th><th>Settled</th><th>Win rate</th></tr></thead><tbody id="scoreStats"></tbody></table></div>
+<div class="section-title" style="margin-top:18px">ACCURACY BY TIME REMAINING AT FIRST SIGNAL</div>
+<div class="table-wrap"><table><thead><tr><th>Time remaining</th><th>Wins</th><th>Losses</th><th>Settled</th><th>Win rate</th></tr></thead><tbody id="timingStats"></tbody></table></div>
+<div class="section-title" style="margin-top:18px">EARLY-CALL VS. FIRST SIGNAL</div>
+<div class="table-wrap"><table><thead><tr><th>Signal type</th><th>Wins</th><th>Losses</th><th>Settled</th><th>Win rate</th></tr></thead><tbody id="phaseStats"></tbody></table></div>
+<div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;gap:10px"><strong class="sub">RECENT SIGNAL HISTORY</strong><button id="clearHistory">Clear all history</button></div>
+<div id="history" class="sub" style="margin-top:8px">No signals recorded yet.</div>
+<p class="status" style="margin-top:10px">Old records remain in local browser storage. Older records without indicator/timing metadata are included in overall and direction statistics, but not retroactively assigned to breakdown categories.</p>
+</section>
+
+<section class="panel warn"><strong>Before acting</strong>
+<p class="sub">This tool uses public BTC candles and public Kalshi market data. The signal is not a calibrated win probability and can be wrong. Confirm the selected contract's exact settlement wording, target, fees and available price inside Kalshi. Paper-test before risking money. No trades are placed.</p></section>
+<footer class="status">BTC candles refresh every 5 seconds; Kalshi markets refresh every 5 seconds; settlements check every 60 seconds. History is stored in this browser on this device.</footer>
+</main>
+<script>
+'use strict';
+const BASE='https://btc-analyzer-server-2026.onrender.com';
+const $=id=>document.getElementById(id);
+const STORAGE_KEY='btc15m_early_predictions_v1';
+const HISTORY_KEY='btc15m_signal_history_v1';
+const REVERSAL_KEY='btc15m_reversal_history_v1';
+let markets=[],latestAnalysis=null,predictions=loadJSON(STORAGE_KEY),history=loadJSON(HISTORY_KEY),reversals=loadJSON(REVERSAL_KEY);
+let signalStreak={ticker:null,side:null,count:0,lastCandle:null},activeTicker=null,lastMarketRefresh=0,latestCandleStartMs=null;
+// Upgrade older locally saved early-call records to the current outcome format.
+for(const p of predictions){if(p.settled&&!p.outcome&&p.result&&p.side){const r=String(p.result).toUpperCase();p.outcome=(r===p.side)?'WIN':(r==='UP'||r==='DOWN')?(r===p.side?'WIN':'LOSS'):null;}}
+persist(STORAGE_KEY,predictions);
+function loadJSON(key){try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[]}catch(e){return []}}
+function persist(key,data){try{localStorage.setItem(key,JSON.stringify(data));return true}catch(e){$('connection').textContent='Browser storage is full or unavailable.';return false}}
+const ALERT_SETTINGS_KEY='btc15m_alert_settings_v1',ALERT_LOG_KEY='btc15m_alert_log_v1';
+let alertSettings=(()=>{try{return {...{sound:true,volume:55,browserNotify:false,quiet:false,muteStart:'22:00',muteEnd:'07:00'},...JSON.parse(localStorage.getItem(ALERT_SETTINGS_KEY)||'{}')}}catch(e){return {sound:true,volume:55,browserNotify:false,quiet:false,muteStart:'22:00',muteEnd:'07:00'}}})();
+let alertLog=(()=>{try{return JSON.parse(localStorage.getItem(ALERT_LOG_KEY)||'[]').slice(0,30)}catch(e){return []}})();
+let audioContext=null,lastAlertKeys=new Set(),lastWeaknessKey='';
+function saveAlertSettings(){try{localStorage.setItem(ALERT_SETTINGS_KEY,JSON.stringify(alertSettings))}catch(e){}}
+function inQuietHours(){if(!alertSettings.quiet)return false;const now=new Date(),v=now.getHours()*60+now.getMinutes(),[sh,sm]=alertSettings.muteStart.split(':').map(Number),[eh,em]=alertSettings.muteEnd.split(':').map(Number),a=sh*60+sm,b=eh*60+em;return a===b?false:a<b?(v>=a&&v<b):(v>=a||v<b)}
+function tonePattern(type){return ({earlyUp:[[880,110],[1046,110]],earlyDown:[[440,110],[330,110]],reversal:[[660,90],[660,90],[990,160]],confirmedUp:[[784,120],[988,120],[1318,260]],confirmedDown:[[523,140],[392,140],[262,300]],weakening:[[520,180]],invalidated:[[740,100],[520,100],[740,100],[390,260]],countdown:[[1000,65]]})[type]||[[660,120]]}
+function playAlertTone(type){if(!alertSettings.sound||inQuietHours())return;try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!audioContext)audioContext=new AC();if(audioContext.state==='suspended')audioContext.resume();let t=audioContext.currentTime+0.02;for(const [freq,duration] of tonePattern(type)){const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type='sine';osc.frequency.value=freq;gain.gain.setValueAtTime(0.0001,t);gain.gain.exponentialRampToValueAtTime(Math.max(.0002,Number(alertSettings.volume)/100*.12),t+.012);gain.gain.exponentialRampToValueAtTime(.0001,t+duration/1000);osc.connect(gain);gain.connect(audioContext.destination);osc.start(t);osc.stop(t+duration/1000+.02);t+=duration/1000+.075}}catch(e){$('notificationStatus').textContent='Sound unavailable in this browser until audio is enabled.'}}
+function renderAlertFeed(){const host=$('alertFeed');if(!host)return;host.innerHTML='';if(!alertLog.length){host.innerHTML='<small>No alerts yet.</small>';return}alertLog.slice(0,20).forEach(a=>{const item=document.createElement('div');item.className='alert-item '+a.priority;const title=document.createElement('b');title.textContent=a.title;const detail=document.createElement('small');detail.textContent=new Date(a.time).toLocaleTimeString()+' · '+a.message;item.append(title,detail);host.appendChild(item)})}
+function emitAlert(key,type,title,message,priority='medium'){
+ if(lastAlertKeys.has(key))return;lastAlertKeys.add(key);if(lastAlertKeys.size>300)lastAlertKeys=new Set([...lastAlertKeys].slice(-150));
+ const item={key,type,title,message,priority,time:Date.now()};alertLog.unshift(item);alertLog=alertLog.slice(0,30);try{localStorage.setItem(ALERT_LOG_KEY,JSON.stringify(alertLog))}catch(e){}renderAlertFeed();playAlertTone(type);
+ if(alertSettings.browserNotify&&'Notification'in window&&Notification.permission==='granted'){try{new Notification(title,{body:message,tag:key,renotify:false})}catch(e){}}
+}
+function applyAlertSettings(){if(!$('soundEnabled'))return;$('soundEnabled').checked=!!alertSettings.sound;$('alertVolume').value=alertSettings.volume;$('alertVolumeLabel').textContent=alertSettings.volume+'%';$('browserNotifyEnabled').checked=!!alertSettings.browserNotify;$('quietHoursEnabled').checked=!!alertSettings.quiet;$('muteStart').value=alertSettings.muteStart;$('muteEnd').value=alertSettings.muteEnd;const perm=('Notification'in window)?Notification.permission:'unsupported';$('notificationStatus').textContent='Browser notifications: '+perm+'. Custom tones play while this page is active; background behavior depends on browser/device.';$('alertStatus').textContent=alertSettings.sound?'ALERTS ARMED':'SOUND MUTED';}
+function initAlertControls(){applyAlertSettings();$('soundEnabled').addEventListener('change',e=>{alertSettings.sound=e.target.checked;saveAlertSettings();applyAlertSettings()});$('alertVolume').addEventListener('input',e=>{alertSettings.volume=Number(e.target.value);saveAlertSettings();$('alertVolumeLabel').textContent=alertSettings.volume+'%'});$('browserNotifyEnabled').addEventListener('change',e=>{alertSettings.browserNotify=e.target.checked;saveAlertSettings();if(e.target.checked&&'Notification'in window&&Notification.permission==='default')Notification.requestPermission().then(()=>applyAlertSettings());else applyAlertSettings()});$('enableNotifications').addEventListener('click',async()=>{if(!('Notification'in window)){$('notificationStatus').textContent='This browser does not support web notifications.';return}const permission=await Notification.requestPermission();alertSettings.browserNotify=permission==='granted';saveAlertSettings();applyAlertSettings()});$('quietHoursEnabled').addEventListener('change',e=>{alertSettings.quiet=e.target.checked;saveAlertSettings();applyAlertSettings()});$('muteStart').addEventListener('change',e=>{alertSettings.muteStart=e.target.value;saveAlertSettings()});$('muteEnd').addEventListener('change',e=>{alertSettings.muteEnd=e.target.value;saveAlertSettings()});$('testAlertSound').addEventListener('click',()=>{if(!audioContext){const AC=window.AudioContext||window.webkitAudioContext;if(AC)audioContext=new AC()}playAlertTone('confirmedUp');$('notificationStatus').textContent='Tested confirmed-UP tone. Sound may be blocked until this page has been interacted with.'})}
+function checkSignalAlerts(a,candleTime){const m=currentMarket();if(!m||!a)return;const t=m.ticker,stamp=candleTime??Date.now(),pc=a.preCall,rev=a.reversal;
+ if(a.agreement>=2&&a.side!=='WAIT')emitAlert(`${t}|early|${stamp}`,'early'+(a.side==='UP'?'Up':'Down'),`EARLY ${a.side} WARNING`,`${a.agreement}/5 technical indicators currently lean ${a.side}.`,'low');
+ if(rev&&rev.side!=='WAIT'&&rev.score>=2)emitAlert(`${t}|rev|${stamp}`,'reversal',`POSSIBLE REVERSAL ${rev.side}`,`${rev.score}/5 reversal clues against the ${rev.trend} trend. This is a warning, not a confirmed call.`,'medium');
+ if(pc&&pc.side!=='WAIT'&&pc.stage==='DEVELOPING')emitAlert(`${t}|developing|${pc.side}|${stamp}`,'countdown',`DEVELOPING ${pc.side} PRE-CALL`,`Pre-call ${pc.score}/8 · directional edge ${pc.edge}. Waiting for confirmation.`,'low');
+ if(pc&&pc.side!=='WAIT'&&pc.stage==='READY TO CONFIRM')emitAlert(`${t}|ready|${pc.side}|${stamp}`,'countdown',`${pc.side} CALL APPROACHING`,`Pre-call rules meet the current score and edge thresholds. Two distinct qualifying candles are still required.`,'medium');
+ const saved=predictions.find(x=>x.ticker===t);if(saved&&!saved.settled){if(pc&&pc.side!==saved.side&&pc.side!=='WAIT'&&pc.score>=3)emitAlert(`${t}|invalid|${stamp}`,'invalidated',`${saved.side} SIGNAL INVALIDATION WARNING`,`Current pre-call has shifted to ${pc.side}. The saved call remains unchanged; review the latest conditions.`,'high');else if(pc&&pc.side===saved.side&&(pc.score<pc.threshold||pc.edge<pc.requiredEdge))emitAlert(`${t}|weak|${stamp}`,'weakening',`${saved.side} SIGNAL WEAKENING`,`Current score/edge no longer meets the live pre-call threshold. The historical call is not rewritten.`,'medium')}
+}
+function saveHistory(){persist(HISTORY_KEY,history);renderSettlementHistory()}
+function savePredictions(){persist(STORAGE_KEY,predictions)}
+const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
+const parseTime=s=>{const t=Date.parse(s||'');return Number.isFinite(t)?t:null};
+const formatDuration=ms=>{let sec=Math.max(0,Math.floor(ms/1000)),mins=Math.floor(sec/60),rem=sec%60;return `${mins}m ${rem}s`};
+function currentMarket(){return markets.find(x=>x.ticker===$('marketSelect').value)}
+function money(v){if(v===null||v===undefined||v==='')return '—';const n=Number(v);return Number.isFinite(n)?(n<=1?'$'+(n*100).toFixed(1)+'¢':'$'+fmt(n)):'—'}
+function ema(values,period){let k=2/(period+1),v=values[0];for(let i=1;i<values.length;i++)v=values[i]*k+v*(1-k);return v}
+function rsi(values,p=14){if(values.length<p+1)return null;let gain=0,loss=0;for(let i=values.length-p;i<values.length;i++){let d=values[i]-values[i-1];if(d>0)gain+=d;else loss-=d}if(loss===0)return 100;let rs=(gain/p)/(loss/p);return 100-100/(1+rs)}
+function timeBucket(ms){if(ms==null)return null;const mins=ms/60000;return mins>=10?'10+ min':mins>=5?'5–10 min':'Under 5 min'}
+function currentRemaining(m){const close=parseTime(m&&(m.close_time||m.expiration_time));return close===null?null:Math.max(0,close-Date.now())}
+function recordSignal(side,a){
+ const m=currentMarket();if(!m||side==='WAIT'||history.some(x=>x.ticker===m.ticker))return;
+ const remaining=currentRemaining(m);
+ history.push({ticker:m.ticker,title:m.title||m.ticker,side,closeTime:m.close_time||m.expiration_time||null,recordedAt:Date.now(),outcome:null,result:null,score:a?a.agreement:null,upVotes:a?a.upVotes:null,downVotes:a?a.downVotes:null,remainingMs:remaining,timeBucket:timeBucket(remaining),phase:'FIRST SIGNAL',candleTime:a?a.candleTime:null});
+ saveHistory();
+}
+function recordEarlySignal(m,a,candleTime){
+ if(!m||predictions.some(p=>p.ticker===m.ticker))return;
+ const remaining=currentRemaining(m),createdAt=Date.now();
+ const pc=a.preCall||{side:a.side,score:a.agreement,upVotes:a.upVotes,downVotes:a.downVotes,edge:0};
+ predictions.unshift({ticker:m.ticker,title:m.title||m.ticker,side:pc.side,score:pc.score,upVotes:pc.upVotes,downVotes:pc.downVotes,edge:pc.edge,scoreScale:8,createdAt,closeAt:parseTime(m.close_time||m.expiration_time),remainingMs:remaining,timeBucket:timeBucket(remaining),candleTime,confirmationCount:signalStreak.count,settled:false,result:null});
+ predictions=predictions.slice(0,200);savePredictions();renderEarlyHistory();updateEarlyPanel();emitAlert(`${m.ticker}|confirmed-call`,'confirmed'+(pc.side==='UP'?'Up':'Down'),`CONFIRMED ${pc.side} CALL`,`Saved after ${signalStreak.count} qualifying one-minute candle readings · score ${pc.score}/8 · edge ${pc.edge}/8.`,'high');
+}
+function marketResultToOutcome(side,result){return ((side==='UP'&&result==='yes')||(side==='DOWN'&&result==='no'))?'WIN':'LOSS'}
+async function checkSettlements(){
+ try{
+  const r=await fetch(BASE+'/settled-markets');if(!r.ok)throw Error('Settlement endpoint HTTP '+r.status);
+  const d=await r.json(),settled=d.markets||[];let historyChanged=false,predChanged=false,revChanged=false;
+  for(const item of history){if(item.outcome)continue;const found=settled.find(m=>m.ticker===item.ticker),result=String(found&&found.result||'').toLowerCase();if(!['yes','no'].includes(result))continue;item.result=result;item.outcome=marketResultToOutcome(item.side,result);item.settledAt=Date.now();historyChanged=true}
+  for(const p of predictions){if(p.settled)continue;const found=settled.find(m=>m.ticker===p.ticker),result=String(found&&found.result||'').toLowerCase();if(!['yes','no'].includes(result))continue;p.result=result;p.settled=true;p.outcome=marketResultToOutcome(p.side,result);p.settledAt=Date.now();predChanged=true}
+  if(historyChanged){persist(HISTORY_KEY,history)}if(predChanged){savePredictions();renderEarlyHistory();updateEarlyPanel()}
+  for(const p of reversals){if(p.settled)continue;const found=settled.find(m=>m.ticker===p.ticker),result=String(found&&found.result||'').toLowerCase();if(!['yes','no'].includes(result))continue;p.result=result;p.settled=true;p.outcome=marketResultToOutcome(p.side,result);p.settledAt=Date.now();revChanged=true}
+  if(revChanged){persist(REVERSAL_KEY,reversals);renderReversalHistory()}
+  renderSettlementHistory();$('trackingStatus').textContent=`Settlement check complete · ${settled.length} settled market(s) received.`;
+ }catch(e){$('trackingStatus').textContent='Settlement check unavailable: '+e.message}
+}
+function statsFor(items){const wins=items.filter(x=>x.outcome==='WIN'||x.outcome==='CORRECT').length,losses=items.filter(x=>x.outcome==='LOSS'||x.outcome==='INCORRECT').length,total=wins+losses;return {wins,losses,total,rate:total?(wins/total*100).toFixed(1)+'%':'—'}}
+function makeStatsRow(label,items){const s=statsFor(items);return `<tr><td>${label}</td><td class="up">${s.wins}</td><td class="down">${s.losses}</td><td>${s.total}</td><td>${s.rate}</td></tr>`}
+function renderSettlementHistory(){
+ const wins=history.filter(x=>x.outcome==='WIN').length,losses=history.filter(x=>x.outcome==='LOSS').length,pending=history.filter(x=>!x.outcome).length,decided=wins+losses;
+ $('wins').textContent=wins;$('losses').textContent=losses;$('pending').textContent=pending;$('winRate').textContent=decided?((wins/decided)*100).toFixed(1)+'%':'—';
+ $('trackingStatus').textContent=history.length?`${history.length} signal(s) saved · settlement checks run automatically.`:'Waiting for the first UP or DOWN signal.';
+ const settled=history.filter(x=>x.outcome);
+ $('directionStats').innerHTML=['UP','DOWN'].map(s=>makeStatsRow(s,settled.filter(x=>x.side===s))).join('');
+ $('scoreStats').innerHTML=[1,2,3,4,5].map(n=>makeStatsRow(`${n}/5`,settled.filter(x=>Number(x.score)===n))).join('');
+ const buckets=['10+ min','5–10 min','Under 5 min'];
+ $('timingStats').innerHTML=buckets.map(b=>makeStatsRow(b,settled.filter(x=>x.timeBucket===b))).join('');
+ const earlySettled=predictions.filter(x=>x.settled&&x.outcome);
+ $('phaseStats').innerHTML=makeStatsRow('FIRST SIGNAL',settled.filter(x=>x.phase==='FIRST SIGNAL'))+makeStatsRow('EARLY CALL',earlySettled);
+ const rows=history.slice().sort((a,b)=>b.recordedAt-a.recordedAt).slice(0,20);
+ $('history').innerHTML=rows.length?rows.map(x=>{const cls=x.outcome==='WIN'?'up':x.outcome==='LOSS'?'down':'wait';return `<div class="history-item" style="display:flex;justify-content:space-between;gap:8px"><span><b class="${x.side==='UP'?'up':'down'}">${x.side}</b> · ${escapeHTML(x.ticker)}<br><small>${new Date(x.recordedAt).toLocaleString()} · ${x.score==null?'score n/a':x.score+'/5'} · ${x.timeBucket||'timing n/a'}</small></span><b class="${cls}">${x.outcome||'PENDING'}</b></div>`}).join(''):'No signals recorded yet.';
+}
+function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function loadMarkets(){
+ try{
+  const r=await fetch(BASE+'/markets?series_ticker=KXBTC15M&limit=100');if(!r.ok)throw Error('Kalshi HTTP '+r.status);
+  const d=await r.json();markets=(d.markets||[]).filter(m=>m&&m.ticker);
+  markets.sort((a,b)=>(parseTime(a.close_time||a.expiration_time)||0)-(parseTime(b.close_time||b.expiration_time)||0));
+  const now=Date.now(),open=markets.filter(m=>{const close=parseTime(m.close_time||m.expiration_time);return close!==null&&close>now});
+  const sel=$('marketSelect'),old=sel.value,oldMarket=markets.find(m=>m.ticker===old);
+  // Keep the selected market only while it is still open. Once it closes, select the next
+  // contract with the nearest future close time (the active 15-minute contract).
+  let chosen=oldMarket&&parseTime(oldMarket.close_time||oldMarket.expiration_time)>now?oldMarket:(open[0]||null);
+  sel.innerHTML='';
+  const list=open.length?open:markets;
+  list.forEach(m=>{const o=document.createElement('option');o.value=m.ticker;o.textContent=(m.title||m.ticker)+' · '+m.ticker;sel.appendChild(o)});
+  if(chosen&&list.some(m=>m.ticker===chosen.ticker))sel.value=chosen.ticker;else if(list.length)sel.value=list[0].ticker;
+  const newTicker=sel.value;
+  if(newTicker&&newTicker!==activeTicker){
+   const previous=activeTicker;activeTicker=newTicker;signalStreak={ticker:newTicker,side:null,count:0,lastCandle:null};
+   if(previous)$('rolloverStatus').textContent='New 15-minute market detected. Live call state reset; saved history preserved.';
+   else $('rolloverStatus').textContent='Active 15-minute market selected automatically.';
+  }
+  lastMarketRefresh=Date.now();showMarket();updateCallReadiness();
+  $('connection').textContent='Live BTC candles and Kalshi market list connected when available.';
+ }catch(e){$('connection').textContent='Kalshi market data unavailable: '+e.message}
+}
+function showMarket(){
+ const m=currentMarket();if(!m)return;
+ const strike=m.floor_strike??m.strike??m.cap_strike;
+ $('strike').textContent=strike==null?'Not posted':fmt(strike);
+ $('quotes').textContent=`${money(m.yes_bid_dollars??m.yes_bid)} / ${money(m.no_bid_dollars??m.no_bid)}`;
+ $('marketTitle').textContent=(m.title||m.ticker)+' · '+m.ticker;
+ updateCountdown();updateEarlyPanel();
+}
+function updateCandleCallCountdown(){
+ const timer=$('candleCloseCountdown');
+ if(latestCandleStartMs===null){timer.textContent='Waiting for feed';updateCallReadiness();return}
+ const now=Date.now(),age=now-latestCandleStartMs;const msToClose=latestCandleStartMs+60000-now;if(msToClose>0&&msToClose<=10000){const m=currentMarket();if(m)emitAlert(`${m.ticker}|candle-close|${latestCandleStartMs}`,'countdown','1-MINUTE CANDLE CLOSING',`${Math.ceil(msToClose/1000)} seconds until the current BTC candle closes and the analyzer can evaluate the next reading.`,'low')}
+ if(age>90000||age< -5000){timer.textContent='FEED DELAYED';}
+ else{const msLeft=latestCandleStartMs+60000-now;if(msLeft<=0)timer.textContent='Updating…';else{const sec=Math.ceil(msLeft/1000);timer.textContent=`${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;}}
+ updateCallReadiness();
+}
+function updateCallReadiness(){
+ const m=currentMarket(),pc=latestAnalysis&&latestAnalysis.preCall;
+ const status=$('callReadiness'),detail=$('callReadinessDetail'),count=$('callConfirmations');
+ if(!m){status.textContent='WAITING';status.className='value wait';count.textContent='0 / 2';detail.textContent='Waiting for an active Kalshi 15-minute contract.';return}
+ const saved=predictions.find(x=>x.ticker===m.ticker);
+ if(saved){status.textContent='CALL ISSUED · '+saved.side;status.className='value '+(saved.side==='UP'?'up':'down');count.textContent='2 / 2';detail.textContent='The first qualifying call for this contract has been saved and will not be rewritten.';return}
+ if(!pc){status.textContent='WAITING FOR DATA';status.className='value wait';count.textContent='0 / 2';detail.textContent='Waiting for enough live BTC candle data.';return}
+ const streak=signalStreak.ticker===m.ticker&&signalStreak.side===pc.side?signalStreak.count:0;count.textContent=`${Math.min(streak,2)} / 2`;
+ if(pc.side==='WAIT'){status.textContent='WAIT · MIXED SIGNALS';status.className='value wait';detail.textContent=`Pre-call indicators are split or tied (${pc.upVotes} UP, ${pc.downVotes} DOWN). No directional confirmation countdown is active.`;return}
+ const scoreOK=pc.score>=pc.threshold,edgeOK=pc.edge>=pc.requiredEdge,ready=scoreOK&&edgeOK;
+ if(!ready){status.textContent=pc.stage+' · '+pc.side;status.className='value '+(pc.side==='UP'?'up':'down');const need=[];if(!scoreOK)need.push(`score ${pc.score}/${pc.threshold} required`);if(!edgeOK)need.push(`edge ${pc.edge}/${pc.requiredEdge} required`);detail.textContent=`Developing ${pc.side} lean. Still needs ${need.join(' and ')}. No time-to-call can be guaranteed; readiness changes with each candle.`;return}
+ if(streak>=1){status.textContent='CALL APPROACHING · '+pc.side;status.className='value '+(pc.side==='UP'?'up':'down');detail.textContent=`Signal rules currently qualify. One more distinct one-minute candle reading must also qualify (${streak}/2 so far); if the next candle does not qualify, the streak resets.`;}else{status.textContent='READY · '+pc.side;status.className='value '+(pc.side==='UP'?'up':'down');detail.textContent='Score and directional edge meet the thresholds. The first qualifying candle has not yet been counted; two distinct qualifying one-minute candle readings are required.';}
+}
+function updateCountdown(){
+ const m=currentMarket();if(!m)return;const close=parseTime(m.close_time||m.expiration_time);
+ if(close===null){$('countdown').textContent='—';return}
+ const sec=Math.max(0,Math.floor((close-Date.now())/1000));
+ $('countdown').textContent=sec>0?`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`:'Closed';
+ if(sec===0){$('rolloverStatus').textContent='Current contract closed. Looking for the next 15-minute market…';}
+ updateEarlyPanel();updateCandleCallCountdown();
+}
+async function loadCandles(){
+ try{
+  const r=await fetch('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60');if(!r.ok)throw Error('BTC feed HTTP '+r.status);
+  const raw=await r.json(),candles=raw.slice().sort((a,b)=>a[0]-b[0]).map(x=>({t:x[0],low:x[1],high:x[2],open:x[3],close:x[4],vol:x[5]}));
+  if(candles.length<25)throw Error('Not enough candles');
+  latestCandleStartMs=candles[candles.length-1].t*1000;analyze(candles);$('spot').textContent='$'+fmt(candles[candles.length-1].close);$('updated').textContent=new Date().toLocaleTimeString();updateCandleCallCountdown();
+  $('connection').textContent='Live public BTC candles loaded. Kalshi data is shown separately.';
+ }catch(e){$('connection').textContent='BTC candle feed unavailable: '+e.message}
+}
+
+function macdHistogram(values){
+ if(values.length<35)return null;
+ const line=[];
+ for(let i=0;i<values.length;i++){
+  const slice=values.slice(0,i+1);
+  if(slice.length<26)continue;
+  line.push(ema(slice,12)-ema(slice,26));
+ }
+ if(line.length<10)return null;
+ const signal=ema(line.slice(-30),9);
+ return line[line.length-1]-signal;
+}
+function detectReversal(c,closes,e9,e21,rv,last){
+ const priorCloses=closes.slice(0,-1),priorRsi=rsi(priorCloses,14),priorE9=ema(closes.slice(-61,-1),9);
+ const prevMacd=macdHistogram(closes.slice(0,-1)),nowMacd=macdHistogram(closes);
+ const recent=c.slice(-6),older=c.slice(-12,-6);
+ const recentLow=Math.min(...recent.slice(0,4).map(x=>x.low)),latestLow=Math.min(...recent.slice(-2).map(x=>x.low));
+ const recentHigh=Math.max(...recent.slice(0,4).map(x=>x.high)),latestHigh=Math.max(...recent.slice(-2).map(x=>x.high));
+ const avgVol=recent.slice(0,5).reduce((a,x)=>a+x.vol,0)/5;
+ const bull=last.close>last.open,bear=last.close<last.open;
+ const up=[],down=[];
+ if(rv!==null&&priorRsi!==null){if(priorRsi<40&&rv>priorRsi+1.5)up.push('RSI turning up');if(priorRsi>60&&rv<priorRsi-1.5)down.push('RSI turning down')}
+ if(nowMacd!==null&&prevMacd!==null){if(nowMacd>prevMacd&&nowMacd<0)up.push('MACD recovering below zero');if(nowMacd<prevMacd&&nowMacd>0)down.push('MACD weakening above zero')}
+ if(priorE9!==null){if(last.close>e9&&closes[closes.length-2]<=priorE9)up.push('Price reclaimed EMA 9');if(last.close<e9&&closes[closes.length-2]>=priorE9)down.push('Price lost EMA 9')}
+ if(latestLow>recentLow&&bull)up.push('Higher low / bullish response');if(latestHigh<recentHigh&&bear)down.push('Lower high / bearish response');
+ if(avgVol>0&&last.vol>avgVol*1.2){if(bull)up.push('Volume-backed buying');if(bear)down.push('Volume-backed selling')}
+ const trend=e9>e21?'UP':e9<e21?'DOWN':'NEUTRAL';
+ let side='WAIT',signals=[];
+ if(trend==='DOWN'&&up.length>=2&&up.length>down.length){side='UP';signals=up}
+ else if(trend==='UP'&&down.length>=2&&down.length>up.length){side='DOWN';signals=down}
+ else if(trend==='NEUTRAL'){if(up.length>=3&&up.length>down.length){side='UP';signals=up}else if(down.length>=3&&down.length>up.length){side='DOWN';signals=down}}
+ return {side,score:signals.length,signals,upCount:up.length,downCount:down.length,trend};
+}
+function recordReversal(m,rev,candleTime){
+ if(!m||rev.side==='WAIT'||rev.score<2||reversals.some(x=>x.ticker===m.ticker))return;
+ reversals.unshift({ticker:m.ticker,title:m.title||m.ticker,side:rev.side,score:rev.score,signals:rev.signals,trend:rev.trend,createdAt:Date.now(),candleTime,result:null,outcome:null,settled:false});
+ reversals=reversals.slice(0,200);persist(REVERSAL_KEY,reversals);renderReversalHistory();
+}
+function renderReversalHistory(){
+ const settled=reversals.filter(x=>x.settled&&x.outcome),wins=settled.filter(x=>x.outcome==='WIN').length,pending=reversals.filter(x=>!x.settled);
+ $('reversalSettled').textContent=settled.length;$('reversalAccuracy').textContent=settled.length?(wins/settled.length*100).toFixed(1)+'%':'—';$('reversalPending').textContent=pending.length;
+ const host=$('reversalHistory');host.innerHTML='';
+ if(!reversals.length){host.innerHTML='<small>No reversal warnings recorded yet.</small>';return}
+ reversals.slice(0,8).forEach(p=>{
+  const item=document.createElement('div');item.className='history-item';
+  const head=document.createElement('div');head.className=p.side==='UP'?'up':'down';head.textContent=`${p.ticker} · ${p.side} REVERSAL · ${p.score}/5`;item.appendChild(head);
+  const detail=document.createElement('small');detail.textContent=`${new Date(p.createdAt).toLocaleString()} · Against ${p.trend} trend · ${p.settled?p.outcome:'Awaiting settlement'}`;item.appendChild(detail);
+  if(!p.settled){const actions=document.createElement('div');actions.className='history-actions';[['UP','Mark result UP'],['DOWN','Mark result DOWN']].forEach(([result,label])=>{const b=document.createElement('button');b.textContent=label;b.addEventListener('click',()=>settleReversal(p.ticker,result));actions.appendChild(b)});item.appendChild(actions)}
+  host.appendChild(item);
+ });
+}
+function settleReversal(ticker,result){
+ const p=reversals.find(x=>x.ticker===ticker&&!x.settled);if(!p)return;
+ p.settled=true;p.result=result.toLowerCase();p.outcome=marketResultToOutcome(p.side,p.result);p.settledAt=Date.now();persist(REVERSAL_KEY,reversals);renderReversalHistory();
+}
+function updateReversalPanel(rev){
+ const names=[['revRsi','RSI turn','rsi'],['revMacd','MACD recovery','macd'],['revEma','EMA reclaim','ema'],['revStructure','Price structure','structure'],['revVolume','Volume pressure','volume']];
+ const all=['RSI turning','MACD recovering','Price reclaimed','Higher low','Volume-backed buying','RSI turning','MACD weakening','Price lost','Lower high','Volume-backed selling'];
+ names.forEach(([id,label])=>{const el=$(id);const active=rev.signals.some(x=>x.toLowerCase().includes(label.toLowerCase().split(' ')[0])|| (id==='revStructure'&&x.includes('high')) || (id==='revVolume'&&x.includes('Volume-backed')));el.classList.toggle('active',active);el.textContent=label+(active?' · active':'')});
+ const saved=currentMarket()?reversals.find(x=>x.ticker===currentMarket().ticker):null;
+ const side=saved?saved.side:rev.side,score=saved?saved.score:rev.score;
+ if(side==='WAIT'||score<2){$('reversalSignal').textContent='NO REVERSAL WARNING';$('reversalSignal').className='signal wait';$('reversalReason').textContent=`Current larger trend: ${rev.trend}. Waiting for at least 2 reversal clues.`;$('reversalDirection').textContent='—';$('reversalLevel').textContent='—'}
+ else {const level=score>=4?'STRONGER CONFIRMATION':score>=3?'DEVELOPING':'EARLY WARNING';$('reversalSignal').textContent=side+' REVERSAL · '+level;$('reversalSignal').className='signal '+(side==='UP'?'up':'down');$('reversalReason').textContent=`Possible ${side} reversal against the ${rev.trend} trend. ${saved?'First warning saved for this contract.':rev.signals.join(' · ')}`;$('reversalDirection').textContent=side;$('reversalLevel').textContent=level}
+ $('reversalScore').textContent=`${score} / 5`;$('reversalStrength').style.width=(score/5*100)+'%';
+ if(saved){names.forEach(([id,label])=>$(id).classList.toggle('active',saved.signals.some(x=>x.toLowerCase().includes(label.toLowerCase().split(' ')[0]))))}
+}
+
+function calculatePreCall(c,closes,e9,e21,rv,last,reversal){
+ const prevClose=closes[closes.length-2],prev5=closes[closes.length-6];
+ const prevFive=closes.length>=7?(closes[closes.length-2]-closes[closes.length-7])/closes[closes.length-7]*100:0;
+ const mom5=(last.close-prev5)/prev5*100;
+ const priorRsi=rsi(closes.slice(0,-1),14),nowMacd=macdHistogram(closes),priorMacd=macdHistogram(closes.slice(0,-1));
+ const range=Math.max(0.0000001,last.high-last.low),body=Math.abs(last.close-last.open);
+ const bullish=last.close>last.open,bearish=last.close<last.open;
+ const priorVol=c.slice(-6,-1).reduce((sum,x)=>sum+(Number(x.vol)||0),0)/5;
+ const volumeOK=priorVol>0&&Number(last.vol)>priorVol*1.05;
+ let up=0,down=0,upNotes=[],downNotes=[];
+ const vote=(conditionUp,conditionDown,noteUp,noteDown)=>{
+  if(conditionUp){up++;upNotes.push(noteUp)}else if(conditionDown){down++;downNotes.push(noteDown)}
+ };
+ vote(e9>e21,e9<e21,'EMA trend up','EMA trend down');
+ vote(last.close>e9*1.00005,last.close<e9*0.99995,'Price above EMA 9','Price below EMA 9');
+ vote(last.close>prevClose*1.00015,last.close<prevClose*0.99985,'One-minute momentum up','One-minute momentum down');
+ vote(mom5>prevFive+0.003,mom5<prevFive-0.003,'Five-minute momentum improving','Five-minute momentum weakening');
+ vote(rv!==null&&rv>=52,rv!==null&&rv<=48,'RSI bullish zone','RSI bearish zone');
+ vote(rv!==null&&priorRsi!==null&&rv>priorRsi+0.7,rv!==null&&priorRsi!==null&&rv<priorRsi-0.7,'RSI rising','RSI falling');
+ vote(nowMacd!==null&&priorMacd!==null&&nowMacd>priorMacd,nowMacd!==null&&priorMacd!==null&&nowMacd<priorMacd,'MACD histogram improving','MACD histogram weakening');
+ vote(bullish&&body/range>=0.45&&(!volumeOK||Number(last.vol)>=priorVol),bearish&&body/range>=0.45&&(!volumeOK||Number(last.vol)>=priorVol),'Bullish candle pressure','Bearish candle pressure');
+ const edge=Math.abs(up-down),side=up>down?'UP':down>up?'DOWN':'WAIT',score=Math.max(up,down);
+ const opposingReversal=reversal&&reversal.side!=='WAIT'&&side!=='WAIT'&&reversal.side!==side&&reversal.score>=2;
+ const threshold=opposingReversal?5:4,requiredEdge=opposingReversal?3:2;
+ let stage='WAIT';
+ if(score>=3&&edge>=1)stage='DEVELOPING';
+ if(score>=threshold&&edge>=requiredEdge)stage='READY TO CONFIRM';
+ return {side,score,upVotes:up,downVotes:down,edge,stage,threshold,requiredEdge,opposingReversal,notes:side==='UP'?upNotes:side==='DOWN'?downNotes:[]};
+}
+
+function analyze(c){
+ const closes=c.map(x=>x.close),last=c[c.length-1],prev=c[c.length-6];
+ const e9=ema(closes.slice(-60),9),e21=ema(closes.slice(-60),21),rv=rsi(closes,14),mom=(last.close-prev.close)/prev.close*100;
+ const range=Math.max(.0000001,last.high-last.low),body=Math.abs(last.close-last.open);
+ const upper=last.high-Math.max(last.open,last.close),lower=Math.min(last.open,last.close)-last.low;
+ const bullC=last.close>last.open,bearC=last.close<last.open;let upVotes=0,downVotes=0,notes=[];
+ if(e9>e21){upVotes++;notes.push('EMA trend up')}else if(e9<e21){downVotes++;notes.push('EMA trend down')}
+ if(mom>0.025){upVotes++;notes.push('short-term momentum up')}else if(mom<-.025){downVotes++;notes.push('short-term momentum down')}
+ if(rv!==null){if(rv>=52&&rv<72){upVotes++;notes.push('RSI supports upside')}else if(rv<=48&&rv>28){downVotes++;notes.push('RSI supports downside')}}
+ if(bullC&&lower>upper*1.15){upVotes++;notes.push('lower-wick rejection')}else if(bearC&&upper>lower*1.15){downVotes++;notes.push('upper-wick rejection')}
+ if(bullC&&body/range>.55){upVotes++;notes.push('strong bullish candle')}else if(bearC&&body/range>.55){downVotes++;notes.push('strong bearish candle')}
+ const agreement=Math.max(upVotes,downVotes),side=upVotes>downVotes?'UP':downVotes>upVotes?'DOWN':'WAIT';
+ latestAnalysis={upVotes,downVotes,agreement,side,notes,candleTime:last.t};
+ const reversal=detectReversal(c,closes,e9,e21,rv,last);latestAnalysis.reversal=reversal;
+ const preCall=calculatePreCall(c,closes,e9,e21,rv,last,reversal);latestAnalysis.preCall=preCall;checkSignalAlerts(latestAnalysis,last.t);
+ let signal='WAIT',cls='wait';
+ if(side==='UP'){if(agreement>=5){signal='STRONG UP';cls='up'}else if(agreement>=4){signal='CONFIRMED UP';cls='up'}else if(agreement===3){signal='UP LEAN';cls='up'}else if(agreement===2){signal='EARLY UP LEAN';cls='wait'}}
+ if(side==='DOWN'){if(agreement>=5){signal='STRONG DOWN';cls='down'}else if(agreement>=4){signal='CONFIRMED DOWN';cls='down'}else if(agreement===3){signal='DOWN LEAN';cls='down'}else if(agreement===2){signal='EARLY DOWN LEAN';cls='wait'}}
+ $('signal').textContent=signal;$('signal').className='signal '+cls;$('reason').textContent=notes.join(' · ')||'Signals are mixed; wait for more confirmation.';
+ $('score').textContent=`${agreement} / 5 (${upVotes} UP, ${downVotes} DOWN)`;$('strength').style.width=(agreement/5*100)+'%';
+ $('rsi').textContent=rv===null?'—':rv.toFixed(1);$('rsiNote').textContent=rv===null?'Not enough data':rv>70?'Overbought zone':rv<30?'Oversold zone':'Middle range';
+ $('ema').textContent=e9>e21?'Bullish':e9<e21?'Bearish':'Neutral';$('emaNote').textContent=`9: ${fmt(e9)} · 21: ${fmt(e21)}`;
+ $('momentum').textContent=(mom>=0?'+':'')+mom.toFixed(3)+'%';$('momentum').className='value '+(mom>0?'up':mom<0?'down':'');
+ $('candle').textContent=bullC?'Bullish':bearC?'Bearish':'Doji';$('wick').textContent=`Upper wick ${(upper/range*100).toFixed(0)}% · Lower wick ${(lower/range*100).toFixed(0)}%`;
+ recordSignal(side,latestAnalysis);processEarlyPrediction(last.t);updateEarlyPanel();updateReversalPanel(reversal);recordReversal(currentMarket(),reversal,last.t);updateCallReadiness();
+}
+function processEarlyPrediction(candleTime){
+ const m=currentMarket(),a=latestAnalysis,p=a&&a.preCall;if(!m||!a||!p)return;
+ if(predictions.some(x=>x.ticker===m.ticker))return;
+ const ready=p.side!=='WAIT'&&p.score>=p.threshold&&p.edge>=p.requiredEdge;
+ if(!ready){signalStreak={ticker:m.ticker,side:null,count:0,lastCandle:candleTime};return}
+ if(signalStreak.ticker!==m.ticker||signalStreak.side!==p.side){signalStreak={ticker:m.ticker,side:p.side,count:1,lastCandle:candleTime,score:p.score,edge:p.edge};return}
+ if(signalStreak.lastCandle===candleTime)return;
+ signalStreak.count++;signalStreak.lastCandle=candleTime;signalStreak.score=p.score;signalStreak.edge=p.edge;
+ if(signalStreak.count>=2)recordEarlySignal(m,a,candleTime);
+}
+function updateEarlyPanel(){
+ const m=currentMarket(),p=m?predictions.find(x=>x.ticker===m.ticker):null,a=latestAnalysis,pc=a&&a.preCall;
+ if(!p){
+  if(pc){
+   const direction=pc.side==='WAIT'?'WAIT':pc.stage+' '+pc.side;
+   $('earlySignal').textContent=direction;$('earlySignal').className='signal '+(pc.side==='UP'?'up':pc.side==='DOWN'?'down':'wait');
+   const streak=signalStreak.ticker===(m&&m.ticker)&&signalStreak.side===pc.side?signalStreak.count:0;
+   const conflict=pc.opposingReversal?' Reversal detector is warning in the opposite direction, so confirmation threshold is higher.':'';
+   $('earlyReason').textContent=`Pre-call score ${pc.score}/8 (${pc.upVotes} UP, ${pc.downVotes} DOWN; edge ${pc.edge}). ${pc.notes.join(' · ')||'Signals are mixed.'}.${conflict}`;
+   $('earlyTime').textContent='Not called yet';const remaining=currentRemaining(m);$('leadTime').textContent=remaining===null?'—':formatDuration(remaining);
+   $('predictionStatus').textContent=streak?'Confirming '+streak+'/2':pc.stage;
+   $('preCallStrength').textContent=pc.score+'/8';$('preCallEdge').textContent=pc.edge+'/8';
+  }else{
+   $('earlySignal').textContent='WAIT';$('earlySignal').className='signal wait';$('earlyReason').textContent='Waiting for enough live candle data.';
+   $('earlyTime').textContent='—';$('leadTime').textContent='—';$('predictionStatus').textContent='Not called';$('preCallStrength').textContent='—';$('preCallEdge').textContent='—';
+  }return;
+ }
+ $('earlySignal').textContent='EARLY '+p.side;$('earlySignal').className='signal '+(p.side==='UP'?'up':'down');
+ $('earlyReason').textContent=`Saved at ${p.score}/${p.scoreScale||5} (${p.upVotes} UP, ${p.downVotes} DOWN; edge ${p.edge??'—'}), after ${p.confirmationCount} consecutive readings.`;
+ $('earlyTime').textContent=new Date(p.createdAt).toLocaleTimeString();
+ const remaining=currentRemaining(m);$('leadTime').textContent=remaining===null?'—':formatDuration(remaining);
+ $('predictionStatus').textContent=p.settled?(p.outcome==='WIN'?'CORRECT':'INCORRECT'):'Pending';
+ $('preCallStrength').textContent=p.score+'/'+(p.scoreScale||5);$('preCallEdge').textContent=(p.edge??'—')+'/8';
+}
+function renderEarlyHistory(){
+ const settled=predictions.filter(p=>p.settled),wins=settled.filter(p=>p.outcome==='WIN').length,pending=predictions.filter(p=>!p.settled);
+ $('accuracy').textContent=`${settled.length} settled · ${settled.length?(wins/settled.length*100).toFixed(1)+'% accuracy':'— accuracy'}`;
+ $('earlyPendingCount').textContent=pending.length;const host=$('earlyHistory');host.innerHTML='';
+ if(!predictions.length){host.innerHTML='<small>No predictions recorded yet.</small>';return}
+ predictions.slice(0,12).forEach(p=>{
+  const item=document.createElement('div');item.className='history-item';
+  const head=document.createElement('div');head.textContent=`${p.ticker} · EARLY ${p.side} · ${p.score}/5`;head.className=p.side==='UP'?'up':'down';item.appendChild(head);
+  const detail=document.createElement('small');detail.textContent=`${new Date(p.createdAt).toLocaleString()} · Lead at call: ${p.remainingMs==null?'unknown':formatDuration(p.remainingMs)} · ${p.settled?(p.outcome==='WIN'?'Correct':'Incorrect'):'Awaiting result'}`;item.appendChild(detail);
+  if(!p.settled){const actions=document.createElement('div');actions.className='history-actions';
+   [['UP','Mark result UP'],['DOWN','Mark result DOWN']].forEach(([result,label])=>{const b=document.createElement('button');b.textContent=label;b.addEventListener('click',()=>settlePrediction(p.ticker,result));actions.appendChild(b)});item.appendChild(actions)}
+  host.appendChild(item);
+ });
+}
+function settlePrediction(ticker,result){
+ const p=predictions.find(x=>x.ticker===ticker&&!x.settled);if(!p)return;
+ p.settled=true;p.result=result.toLowerCase();p.outcome=marketResultToOutcome(p.side,p.result);p.settledAt=Date.now();savePredictions();renderEarlyHistory();updateEarlyPanel();
+}
+$('refresh').addEventListener('click',async()=>{await Promise.all([loadMarkets(),loadCandles(),checkSettlements()])});
+$('checkSettlements').addEventListener('click',checkSettlements);
+$('marketSelect').addEventListener('change',()=>{const m=currentMarket();if(m&&m.ticker!==activeTicker){activeTicker=m.ticker;signalStreak={ticker:m.ticker,side:null,count:0,lastCandle:null};$('rolloverStatus').textContent='Market changed manually. Live call state reset; history preserved.'}showMarket();updateEarlyPanel()});
+$('clearHistory').addEventListener('click',()=>{if(confirm('Delete all saved early-call and settlement history from this browser? This cannot be undone.')){predictions=[];history=[];reversals=[];savePredictions();saveHistory();persist(REVERSAL_KEY,reversals);renderEarlyHistory();renderSettlementHistory();renderReversalHistory();updateEarlyPanel()}});
+renderEarlyHistory();renderSettlementHistory();renderReversalHistory();renderAlertFeed();initAlertControls();updateCallReadiness();
+(async()=>{await Promise.all([loadMarkets(),loadCandles(),checkSettlements()]);setInterval(loadCandles,5000);setInterval(loadMarkets,5000);setInterval(checkSettlements,60000);setInterval(updateCountdown,1000)})();
+</script></body></html>
