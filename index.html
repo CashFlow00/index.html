@@ -337,6 +337,6 @@ $('checkSettlements').addEventListener('click',checkSettlements);
 $('marketSelect').addEventListener('change',()=>{showMarket();updateEarlyPanel()});
 $('clearHistory').addEventListener('click',()=>{if(confirm('Delete all saved prediction and settlement history from this browser?')){predictions=[];history=[];savePredictions();saveHistory();renderHistory();renderSettlementHistory();updateEarlyPanel()}});
 renderHistory();renderSettlementHistory();
-(async()=>{await Promise.all([loadCandles(),loadMarkets(),checkSettlements()]);setInterval(loadCandles,20000);setInterval(loadMarkets,5000);setInterval(checkSettlements,60000);setInterval(updateCountdown,1000)})();
+(async()=>{await Promise.all([loadCandles(),loadMarkets(),checkSettlements()]);setInterval(loadCandles,5000);setInterval(loadMarkets,5000);setInterval(checkSettlements,60000);setInterval(updateCountdown,1000)})();
 </script>
 </body></html>
